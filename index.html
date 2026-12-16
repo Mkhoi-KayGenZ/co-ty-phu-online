@@ -1658,10 +1658,10 @@ function showPropertyInfo(idx) {
 }
 
 // ============================================================
-// 15. NETWORK (PEERJS) - FIXED
+// 15. NETWORK (PEERJS) - FIXED v3
 // ============================================================
 const PEER_CONFIG = {
-  debug: 2,
+  debug: 1,
   config: {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
@@ -1715,11 +1715,13 @@ function deserializeState(s) {
 }
 
 function netSend(msg) {
-  if (!local.online || !local.isHost) return;
+  if (!local.isHost) return;
+  // FIX #2: Không check local.online - nếu isHost thì luôn gửi
+  // (local.online có thể false do peer error recoverable, không nên block)
   local.connections.forEach(c => {
     try {
       if (c.conn && c.conn.open) c.conn.send(msg);
-    } catch (e) { /* ignore */ }
+    } catch (e) {}
   });
 }
 
@@ -1785,37 +1787,36 @@ function handleMoneyMsg(msg) {
   playSound("money");
 }
 
-// ---------- SAFE SEND HELPER (FIX CHÍNH) ----------
-// PeerJS conn.send() KHÔNG throw khi conn.open=false → phải check trước
+// ---------- SAFE SEND WELCOME ----------
 function safeSendWelcome(conn, welcomeMsg) {
-  if (!conn || !conn.open) {
-    console.log("[Host] ⏳ conn not open, buffering welcome");
-    conn._pendingWelcome = welcomeMsg;
-    return false;
+  if (!conn) return false;
+  if (conn.open) {
+    try {
+      conn.send(welcomeMsg);
+      conn._pendingWelcome = null;
+      console.log("[Host] ✅ Welcome sent immediately");
+      return true;
+    } catch (e) {
+      console.error("[Host] send threw:", e);
+    }
   }
-  try {
-    conn.send(welcomeMsg);
-    console.log("[Host] ✅ Welcome sent to", conn.peer);
-    conn._pendingWelcome = null;
-    return true;
-  } catch (e) {
-    console.error("[Host] ❌ Welcome send threw:", e);
-    conn._pendingWelcome = welcomeMsg;
-    return false;
-  }
+  conn._pendingWelcome = welcomeMsg;
+  console.log("[Host] ⏳ Welcome buffered");
+  return false;
 }
 
 function flushHostWelcome(conn) {
-  if (!conn._pendingWelcome) return;
-  if (!conn.open) return; // Đợi open event
+  if (!conn || !conn._pendingWelcome) return false;
+  if (!conn.open) return false;
   const msg = conn._pendingWelcome;
   conn._pendingWelcome = null;
   try {
     conn.send(msg);
-    console.log("[Host] ✅ Welcome flushed to", conn.peer);
+    console.log("[Host] ✅ Welcome flushed");
+    return true;
   } catch (e) {
-    console.error("[Host] ❌ Welcome flush threw:", e);
     conn._pendingWelcome = msg;
+    return false;
   }
 }
 
@@ -1838,9 +1839,9 @@ function createRoom(hostName) {
   local.myPeerId = "ctp-" + code;
 
   showModal("🏠 Đang tạo phòng...", `<p>Vui lòng chờ...</p>
-    <div class="conn-status" id="host-status">⏳ Đang kết nối đến máy chủ PeerJS...<br>Mã phòng dự kiến: <b>${code}</b></div>`, [], "menu");
+    <div class="conn-status">⏳ Đang kết nối máy chủ PeerJS...<br>Mã dự kiến: <b>${code}</b></div>`, [], "menu");
 
-  console.log("[Host] Creating room with ID:", local.myPeerId);
+  console.log("[Host] Creating peer:", local.myPeerId);
 
   const peer = new Peer(local.myPeerId, PEER_CONFIG);
   local.peer = peer;
@@ -1848,11 +1849,9 @@ function createRoom(hostName) {
   let peerOpened = false;
   const openTimer = setTimeout(() => {
     if (!peerOpened) {
-      console.error("[Host] Peer open timeout");
       showModal("⏱️ Quá Thời Gian",
-        `<p>Không thể kết nối đến máy chủ PeerJS sau 15 giây.</p>
-         <p>Kiểm tra kết nối internet của bạn.</p>
-         <div class="conn-status">Host ID: ${local.myPeerId}<br>PeerJS cloud: 0.peerjs.com:443</div>`,
+        `<p>Không kết nối được máy chủ PeerJS (15s).</p>
+         <div class="conn-status">ID: ${local.myPeerId}</div>`,
         [
           { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); createRoom(hostName); } },
           { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
@@ -1863,7 +1862,7 @@ function createRoom(hostName) {
   peer.on("open", (assignedId) => {
     peerOpened = true;
     clearTimeout(openTimer);
-    console.log("[Host] ✅ Peer opened. Assigned ID:", assignedId);
+    console.log("[Host] Peer opened:", assignedId);
     local.myPlayerId = 0;
     state = defaultState();
     state.players.push({
@@ -1877,54 +1876,38 @@ function createRoom(hostName) {
   });
 
   peer.on("connection", conn => {
-    console.log("[Host] 📥 Incoming connection from:", conn.peer, "metadata:", conn.metadata);
+    console.log("[Host] Connection from:", conn.peer, "meta:", JSON.stringify(conn.metadata));
     conn._pendingWelcome = null;
     conn._metadataProcessed = false;
+    conn._replaced = false;  // FIX #1: flag for upgrade path
 
-    // Xử lý metadata NGAY (trước khi conn.open)
-    const meta = conn.metadata || {};
-    if (meta.type === "join" || meta.type === "reconnect") {
-      console.log("[Host] Processing via metadata:", meta.type, meta.name);
-      setTimeout(() => {
-        if (conn._metadataProcessed) return;
-        conn._metadataProcessed = true;
-        handleHostData(conn, {
-          type: meta.type,
-          name: meta.name || "Player",
-          peerId: conn.peer,
-          token: meta.token
-        });
-      }, 0);
-    }
-
+    // Register handlers FIRST
     conn.on("open", () => {
-      console.log("[Host] ✅ Connection opened:", conn.peer);
-      // Flush welcome bị buffer (từ metadata path)
+      console.log("[Host] conn.open:", conn.peer);
       flushHostWelcome(conn);
     });
 
     conn.on("data", data => {
-      console.log("[Host] 📨 Data from", conn.peer, ":", data.type);
-      // Nếu metadata đã xử lý join/reconnect, bỏ qua duplicate
+      console.log("[Host] data:", data.type, "from", conn.peer);
       if ((data.type === "join" || data.type === "reconnect") && conn._metadataProcessed) {
-        console.log("[Host] Ignoring duplicate join (processed via metadata)");
-        // Nhưng vẫn flush welcome nếu chưa gửi
+        // Already processed via metadata - flush welcome if pending
         if (conn._pendingWelcome) flushHostWelcome(conn);
-        else {
-          // Nếu đã gửi welcome rồi, không làm gì
-          // Nếu chưa (conn chưa open), flush sẽ xử lý sau
-        }
         return;
       }
       handleHostData(conn, data);
     });
 
     conn.on("error", err => {
-      console.error("[Host] Connection error:", err);
+      console.error("[Host] conn error:", err);
     });
 
     conn.on("close", () => {
-      console.log("[Host] Connection closed:", conn.peer);
+      console.log("[Host] conn.close:", conn.peer);
+      // FIX #1: Skip disconnect logic if this conn was replaced
+      if (conn._replaced) {
+        console.log("[Host] Ignoring close for replaced conn");
+        return;
+      }
       const idx = local.connections.findIndex(c => c.conn === conn);
       if (idx >= 0) {
         const c = local.connections[idx];
@@ -1939,11 +1922,36 @@ function createRoom(hostName) {
         }
       }
     });
+
+    // Process metadata async
+    const meta = conn.metadata || {};
+    if (meta.type === "join" || meta.type === "reconnect") {
+      setTimeout(() => {
+        if (conn._metadataProcessed) return;
+        conn._metadataProcessed = true;
+        handleHostData(conn, {
+          type: meta.type,
+          name: meta.name || "Player",
+          peerId: conn.peer,
+          token: meta.token
+        });
+      }, 0);
+    }
   });
 
   peer.on("error", err => {
     console.error("[Host] Peer error:", err);
     clearTimeout(openTimer);
+
+    // FIX #2: Recoverable errors - PeerJS handles auto-recovery
+    // DO NOT nuke local.online!
+    const recoverable = ["network", "disconnected", "socket-error", "socket-closed", "webrtc", "serialization"];
+    if (recoverable.includes(err.type)) {
+      console.warn("[Host] Recoverable peer error:", err.type, "- continuing");
+      return;
+    }
+
+    // Fatal errors
     if (err.type === "unavailable-id") {
       showModal("❌ Mã Phòng Trùng",
         `<p>Mã phòng bị trùng. Vui lòng thử tạo lại.</p>`,
@@ -1973,14 +1981,15 @@ function handleHostData(conn, data) {
       try { conn.close(); } catch (e) {}
       return;
     }
-    // Nếu đã có connection cho player này, thay thế
     const oldIdx = local.connections.findIndex(c => c.playerId === player.id);
     if (oldIdx >= 0) {
-      try { local.connections[oldIdx].conn.close(); } catch (e) {}
+      const oldConn = local.connections[oldIdx].conn;
+      oldConn._replaced = true;  // FIX #1
+      try { oldConn.close(); } catch (e) {}
       local.connections.splice(oldIdx, 1);
     }
     local.connections.push({ conn, playerId: player.id, peerId: data.peerId });
-    player.disconnectedAt = null;
+    player.disconnectedAt = null;  // FIX #3: reset
     conn._metadataProcessed = true;
 
     const welcomeMsg = { type: "welcome", playerId: player.id, state: serializeState(), token: data.token };
@@ -1994,24 +2003,25 @@ function handleHostData(conn, data) {
   }
 
   if (data.type === "join") {
-    // Check duplicate - nếu peer này đã join rồi (qua metadata hoặc data khác)
     const existingByPeer = local.connections.find(c => c.peerId === data.peerId);
     if (existingByPeer && existingByPeer.conn === conn) {
-      // Đã xử lý rồi (metadata path) - chỉ cần flush welcome
-      console.log("[Host] Duplicate join on same conn, flushing welcome");
+      // Same conn - already processed
       if (conn._pendingWelcome) flushHostWelcome(conn);
       return;
     }
     if (existingByPeer && existingByPeer.conn !== conn) {
-      // Cùng peer ID nhưng conn mới - upgrade
-      console.log("[Host] Upgrading connection for peer:", data.peerId);
+      // Upgrade path
       const player = state.players[existingByPeer.playerId];
       if (player && !player.bankrupt) {
+        console.log("[Host] Upgrade path for", player.name);
+        // FIX #1: Mark old conn as replaced BEFORE close so close handler skips
+        existingByPeer.conn._replaced = true;
         try { existingByPeer.conn.close(); } catch (e) {}
         const idx = local.connections.indexOf(existingByPeer);
         if (idx >= 0) local.connections.splice(idx, 1);
         local.connections.push({ conn, playerId: player.id, peerId: data.peerId });
         conn._metadataProcessed = true;
+        player.disconnectedAt = null;  // FIX #3: reset disconnected flag
         const welcomeMsg = { type: "welcome", playerId: player.id, state: serializeState(), token: player.reconnectToken };
         safeSendWelcome(conn, welcomeMsg);
         return;
@@ -2089,13 +2099,11 @@ function joinRoom(code, myName, isReconnect = false) {
   local.welcomeReceived = false;
 
   const targetPeerId = "ctp-" + code;
-  console.log("[Client] Starting join. Target:", targetPeerId, "isReconnect:", isReconnect);
+  console.log("[Client] Join room. Target:", targetPeerId, "isReconnect:", isReconnect);
 
   showModal("🔗 Đang kết nối...",
     `<p>Đang vào phòng <strong>#${code}</strong>...</p>
-     <div class="conn-status" id="join-status">
-       ⏳ Bước 1/3: Đang kết nối đến máy chủ PeerJS...
-     </div>`, [], "menu");
+     <div class="conn-status" id="join-status">⏳ Bước 1/3: Kết nối máy chủ PeerJS...</div>`, [], "menu");
 
   function updateJoinStatus(html) {
     const el = document.getElementById("join-status");
@@ -2119,41 +2127,33 @@ function joinRoom(code, myName, isReconnect = false) {
   }, 15000);
 
   function showConnectError(errType) {
-    console.error("[Client] Showing error:", errType);
+    console.error("[Client] Error:", errType);
     const errDesc = {
-      "peer-open-timeout": "Không kết nối được đến máy chủ PeerJS (15s)",
-      "peer-unavailable": "Không tìm thấy host (đã thử " + MAX_ATTEMPTS + " lần)",
+      "peer-open-timeout": "Không kết nối được máy chủ PeerJS (15s)",
+      "peer-unavailable": "Không tìm thấy host",
       "conn-timeout": "Kết nối với host bị quá thời gian",
-      "no-welcome": "Host không phản hồi (đã thử " + MAX_ATTEMPTS + " lần)"
+      "no-welcome": "Host không phản hồi"
     }[errType] || errType;
 
     const targetId = "ctp-" + code;
     if (isReconnect) {
       showModal("🔌 Không Kết Nối Được",
-        `<p>Không thể kết nối lại phòng <strong>#${code}</strong>.</p>
-         <div class="conn-status">
-           Lỗi: ${errDesc}<br>
-           Host ID: ${targetId}<br>
-           Số lần thử: ${connectAttempts}/${MAX_ATTEMPTS}
-         </div>`,
+        `<p>Không kết nối lại được phòng <strong>#${code}</strong>.</p>
+         <div class="conn-status">Lỗi: ${errDesc}<br>Host: ${targetId}<br>Lần thử: ${connectAttempts}/${MAX_ATTEMPTS}</div>`,
         [
           { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, true); } },
           { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
         ], "reconnect");
     } else {
       showModal("❌ Không Kết Nối Được",
-        `<p>Không thể vào phòng <strong>#${code}</strong>.</p>
-         <div class="conn-status">
-           Lỗi: ${errDesc}<br>
-           Host ID: ${targetId}<br>
-           Số lần thử: ${connectAttempts}/${MAX_ATTEMPTS}
-         </div>
-         <p style="font-size:0.85rem;background:#fff3cd;padding:8px;border-radius:4px;margin-top:8px;">
+        `<p>Không vào được phòng <strong>#${code}</strong>.</p>
+         <div class="conn-status">Lỗi: ${errDesc}<br>Host: ${targetId}<br>Lần thử: ${connectAttempts}/${MAX_ATTEMPTS}</div>
+         <p style="font-size:0.82rem;background:#fff3cd;padding:8px;border-radius:4px;margin-top:8px;">
            💡 <strong>Kiểm tra:</strong><br>
-           • Host đã tạo phòng và đang mở trang chưa?<br>
-           • Mã phòng có đúng 6 ký tự?<br>
-           • Cả 2 đều có internet ổn định?<br>
-           • Thử mạng khác (WiFi vs 4G)
+           • Host đã tạo phòng chưa?<br>
+           • Mã phòng đúng 6 ký tự?<br>
+           • Cả 2 đều có internet?<br>
+           • Thử WiFi/4G khác
          </p>`,
         [
           { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, false); } },
@@ -2190,9 +2190,9 @@ function joinRoom(code, myName, isReconnect = false) {
     }
 
     connectAttempts++;
-    console.log(`[Client] Attempt ${connectAttempts}/${MAX_ATTEMPTS} → connecting to ${targetPeerId}`);
+    console.log(`[Client] Attempt ${connectAttempts}/${MAX_ATTEMPTS} → ${targetPeerId}`);
     updateJoinStatus(
-      `🔄 Bước 2/3: Đang kết nối đến host...<br>
+      `🔄 Bước 2/3: Kết nối host...<br>
        Lần thử: ${connectAttempts}/${MAX_ATTEMPTS}<br>
        Target: ${targetPeerId}`
     );
@@ -2221,7 +2221,7 @@ function joinRoom(code, myName, isReconnect = false) {
 
     connTimer = setTimeout(() => {
       if (!connOpened && !local.welcomeReceived && local.online && !local.isHost) {
-        console.log(`[Client] Connection timeout on attempt ${connectAttempts}`);
+        console.log(`[Client] Conn timeout (attempt ${connectAttempts})`);
         try { conn.close(); } catch (e) {}
         scheduleRetry();
       }
@@ -2230,9 +2230,11 @@ function joinRoom(code, myName, isReconnect = false) {
     conn.on("open", () => {
       connOpened = true;
       clearTimeout(connTimer);
-      console.log("[Client] ✅ Connection opened to host");
+      console.log("[Client] ✅ conn.open");
 
-      // Gửi join/join data như backup (idempotent trên host)
+      updateJoinStatus(`✅ Bước 2/3: Đã kết nối! Chờ phản hồi host...`);
+
+      // Backup: send join via data channel too
       try {
         conn.send({
           type: isReconnect ? "reconnect" : "join",
@@ -2240,33 +2242,25 @@ function joinRoom(code, myName, isReconnect = false) {
           peerId: local.myPeerId,
           token: isReconnect ? (localStorage.getItem(SESSION_PREFIX + code) || "") : undefined
         });
-        console.log("[Client] Sent join via data channel");
-      } catch (e) {
-        console.error("[Client] join send threw:", e);
-      }
+      } catch (e) {}
 
-      updateJoinStatus(
-        `✅ Bước 2/3: Đã kết nối đến host!<br>
-         ⏳ Bước 3/3: Đang chờ phản hồi...`
-      );
-
-      // Chờ welcome tối đa 10s
+      // Wait for welcome (8s)
       setTimeout(() => {
         if (!local.welcomeReceived && local.online && !local.isHost && local.currentConn === conn) {
-          console.warn("[Client] No welcome received after 10s, retrying...");
+          console.warn("[Client] No welcome in 8s, retry...");
           try { conn.close(); } catch (e) {}
           scheduleRetry();
         }
-      }, 10000);
+      }, 8000);
     });
 
     conn.on("data", data => {
-      console.log("[Client] 📨 Data from host:", data.type);
+      console.log("[Client] data:", data.type);
       handleClientData(data);
     });
 
     conn.on("error", err => {
-      console.error("[Client] Connection error:", err);
+      console.error("[Client] conn error:", err);
       clearTimeout(connTimer);
       if (!connOpened && !local.welcomeReceived && local.online && !local.isHost) {
         try { conn.close(); } catch (e) {}
@@ -2276,9 +2270,10 @@ function joinRoom(code, myName, isReconnect = false) {
 
     conn.on("close", () => {
       clearTimeout(connTimer);
-      console.log("[Client] Connection closed");
+      console.log("[Client] conn.close");
       if (local.welcomeReceived) {
-        if (local.online && !local.isHost && !local.disconnected) {
+        // Was connected - show reconnect
+        if (local.online && !local.isHost && !local.disconnected && local.currentConn === conn) {
           local.disconnected = true;
           local.animating = false;
           local.remoteAnim = null;
@@ -2286,7 +2281,7 @@ function joinRoom(code, myName, isReconnect = false) {
           const token = localStorage.getItem(SESSION_PREFIX + code);
           if (token) {
             showModal("🔌 Mất Kết Nối",
-              `<p>Bạn đã mất kết nối với chủ phòng.</p>
+              `<p>Mất kết nối với host.</p>
                <p>Thử kết nối lại phòng <strong>#${code}</strong>?</p>`,
               [
                 { text: "🔄 Kết Nối Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, true); } },
@@ -2302,19 +2297,22 @@ function joinRoom(code, myName, isReconnect = false) {
     peerOpened = true;
     clearTimeout(openTimer);
     local.myPeerId = id;
-    console.log("[Client] ✅ Peer opened. My ID:", id);
-    updateJoinStatus(
-      `✅ Bước 1/3: Đã kết nối máy chủ PeerJS<br>
-       ⏳ Bước 2/3: Đang tìm host...`
-    );
+    console.log("[Client] Peer opened:", id);
+    updateJoinStatus(`✅ Bước 1/3: Đã kết nối máy chủ<br>⏳ Bước 2/3: Đang tìm host...`);
     setTimeout(() => attemptConnect(), 300);
   });
 
   peer.on("error", err => {
     console.error("[Client] Peer error:", err);
 
+    // FIX #2: Recoverable - don't show error
+    const recoverable = ["network", "disconnected", "socket-error", "socket-closed", "webrtc", "serialization"];
+    if (recoverable.includes(err.type)) {
+      console.warn("[Client] Recoverable error:", err.type);
+      return;
+    }
+
     if (err.type === "peer-unavailable") {
-      console.log(`[Client] Host unavailable (${connectAttempts}/${MAX_ATTEMPTS})`);
       if (local.online && !local.isHost && local.peer === peer && !local.welcomeReceived) {
         scheduleRetry();
       }
@@ -2332,8 +2330,7 @@ function joinRoom(code, myName, isReconnect = false) {
 
 function handleClientData(data) {
   if (data.type === "welcome") {
-    console.log("[Client] 🎉 WELCOME received! Player ID:", data.playerId);
-    // FIX: set flag trên local object (không phải closure)
+    console.log("[Client] 🎉 WELCOME playerId:", data.playerId);
     local.welcomeReceived = true;
     local.myPlayerId = data.playerId;
     local.online = true;
@@ -2503,14 +2500,10 @@ function showCreateRoomModal() {
 function showWaitingModal() {
   const code = local.roomCode;
   const playerCount = state.players.length;
-  let html = `<p>Chia sẻ mã phòng cho bạn bè:</p>
+  let html = `<p>Chia sẻ mã phòng:</p>
     <div class="room-code">${code}</div>
     <p style="text-align:center;font-size:0.85rem;">Người chơi: <strong>${playerCount}</strong> / 4</p>
-    <div class="conn-status">
-      ✅ PeerJS: Đã đăng ký<br>
-      Host ID: ctp-${code}<br>
-      Đang chờ người chơi khác...
-    </div>`;
+    <div class="conn-status">✅ PeerJS đã đăng ký<br>Host: ctp-${code}<br>Chờ người chơi khác...</div>`;
   const buttons = [];
   if (playerCount >= 2) buttons.push({ text: "🚀 Bắt Đầu", cls: "btn-primary", onClick: () => { closeModal(); startOnlineGame(); } });
   buttons.push({ text: "Đóng", cls: "btn-info", onClick: closeModal });
@@ -2639,9 +2632,9 @@ window.addEventListener("load", () => {
       const token = localStorage.getItem(SESSION_PREFIX + info.code.toUpperCase());
       if (token) {
         showModal("🔄 Có Phiên Cũ",
-          `<p>Bạn có phiên chơi cũ ở phòng <strong>#${info.code}</strong>.</p>
+          `<p>Bạn có phiên chơi cũ phòng <strong>#${info.code}</strong>.</p>
            <p>Tên: <strong>${info.name}</strong></p>
-           <p>Kết nối lại để tiếp tục ván đang chơi?</p>`,
+           <p>Kết nối lại để tiếp tục?</p>`,
           [
             { text: "🔄 Kết Nối Lại", cls: "btn-primary", onClick: () => {
               closeModal();
@@ -2681,7 +2674,7 @@ window.addEventListener("load", () => {
   }
 });
 
-// Interval 1s: đếm ngược mất kết nối + timeout 5 phút trên host
+// Interval 1s: countdown disconnected + 5min timeout
 setInterval(() => {
   if (!local.online) return;
   let anyDc = false;
