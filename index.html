@@ -1,0 +1,2544 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cờ Tỷ Phú - Online Multiplayer</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+  body { background: #1a2a3a; color: #fff; padding: 10px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; justify-content: center; }
+  h1 { font-size: 1.25rem; color: #ffd700; text-shadow: 1px 1px 3px #000; }
+  .main-layout { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; justify-content: center; width: 100%; max-width: 1400px; }
+  .board { display: grid; grid-template-columns: repeat(11, 1fr); grid-template-rows: repeat(11, 1fr); width: min(92vw, 780px); height: min(92vw, 780px); background: #d9ead3; border: 4px solid #222; position: relative; user-select: none; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+  .cell { border: 1px solid #333; background: #fdfdfd; color: #111; position: relative; display: flex; flex-direction: column; justify-content: space-between; font-size: 8px; overflow: hidden; cursor: pointer; }
+  .cell:hover { filter: brightness(0.95); }
+  .cell.corner { background: #f0e6d2; font-weight: bold; font-size: 9px; justify-content: center; align-items: center; text-align: center; padding: 2px; }
+  .cell.top { flex-direction: column-reverse; }
+  .cell .color-bar { height: 14px; width: 100%; border-bottom: 1px solid #333; flex-shrink: 0; }
+  .cell.top .color-bar { border-bottom: none; border-top: 1px solid #333; }
+  .cell .cell-name { font-weight: bold; text-align: center; padding: 1px; line-height: 1.1; font-size: 7.5px; text-transform: uppercase; }
+  .cell .cell-price { text-align: center; font-size: 7px; color: #444; padding-bottom: 1px; }
+  .cell .houses-display { position: absolute; left: 1px; right: 1px; text-align: center; font-size: 9px; z-index: 2; pointer-events: none; }
+  .cell.bottom .houses-display, .cell.left .houses-display, .cell.right .houses-display { top: 15px; }
+  .cell.top .houses-display { bottom: 15px; top: auto; }
+  .cell .owner-badge { position: absolute; bottom: 1px; left: 2px; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #000; display: none; }
+  .cell .mortgaged-overlay { position: absolute; inset: 0; background: rgba(120,120,120,0.45); display: none; pointer-events: none; z-index: 1; }
+  .cell.mortgaged .mortgaged-overlay { display: block; }
+  .cell.mortgaged .cell-name { text-decoration: line-through; }
+  .cell .tokens { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+  .token { position: absolute; transform: translate(-50%, -50%); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.45)); animation: hop 0.14s ease; line-height: 0; }
+  @keyframes hop { from { transform: translate(-50%, -64%) scale(1.1); } to { transform: translate(-50%, -50%) scale(1); } }
+  .board-center { grid-column: 2 / 11; grid-row: 2 / 11; background: linear-gradient(135deg, #e8f4f8 0%, #fff9e6 100%); border: 2px solid #222; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 15px; position: relative; overflow: hidden; color: #111; }
+  .center-title { font-size: 1.9rem; font-weight: 900; color: #c0392b; text-shadow: 2px 2px 0 #ffd700; transform: rotate(-8deg); margin-bottom: 5px; text-align: center; }
+  .dice-area { display: flex; gap: 12px; margin: 10px 0; }
+  .die { width: 46px; height: 46px; background: #fff; border: 2px solid #222; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: bold; box-shadow: 2px 3px 6px rgba(0,0,0,0.3); }
+  .die.rolling { animation: diceRoll 0.35s infinite linear; }
+  @keyframes diceRoll { 0% { transform: rotate(0) scale(1); } 25% { transform: rotate(90deg) scale(1.15); } 50% { transform: rotate(180deg) scale(0.9); } 75% { transform: rotate(270deg) scale(1.15); } 100% { transform: rotate(360deg) scale(1); } }
+  .btn { padding: 8px 14px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 0.85rem; transition: all 0.15s; box-shadow: 0 2px 4px rgba(0,0,0,0.3); }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: #27ae60; color: #fff; }
+  .btn-warning { background: #e67e22; color: #fff; }
+  .btn-danger { background: #c0392b; color: #fff; }
+  .btn-info { background: #2980b9; color: #fff; }
+  .btn-purple { background: #8e44ad; color: #fff; }
+  .btn-grey { background: #7f8c8d; color: #fff; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; }
+  .status-box { margin-top: 8px; padding: 6px 12px; background: rgba(0,0,0,0.08); border-radius: 6px; font-size: 0.82rem; text-align: center; max-width: 95%; }
+  .sidebar { width: 340px; display: flex; flex-direction: column; gap: 10px; }
+  .panel { background: #243b53; border-radius: 8px; padding: 10px; border: 1px solid #486581; }
+  .panel h3 { font-size: 0.95rem; margin-bottom: 6px; color: #ffd700; border-bottom: 1px solid #486581; padding-bottom: 4px; }
+  .player-card { background: #334e68; border-radius: 6px; padding: 8px; margin-bottom: 6px; border-left: 5px solid #fff; font-size: 0.82rem; }
+  .player-card.active { background: #486581; box-shadow: 0 0 8px #ffd700; border: 1px solid #ffd700; }
+  .player-header { display: flex; justify-content: space-between; font-weight: bold; align-items: center; gap: 4px; }
+  .player-props { font-size: 0.7rem; color: #bcccdc; display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+  .prop-tag { padding: 1px 4px; border-radius: 3px; background: #102a43; font-size: 0.65rem; }
+  .prop-tag.mortgaged { opacity: 0.55; text-decoration: line-through; }
+  .log-box { height: 140px; overflow-y: auto; font-size: 0.78rem; background: #102a43; padding: 6px; border-radius: 4px; line-height: 1.35; }
+  .log-entry { margin-bottom: 3px; border-bottom: 1px dotted #243b53; padding-bottom: 2px; }
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; align-items: center; justify-content: center; z-index: 100; padding: 15px; }
+  .modal-overlay.show { display: flex; }
+  .modal { background: #fff; color: #111; border-radius: 10px; max-width: 500px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 18px; box-shadow: 0 10px 40px #000; border: 4px solid #ffd700; animation: modalPop 0.25s ease; }
+  @keyframes modalPop { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  .modal h2 { margin-bottom: 8px; color: #c0392b; font-size: 1.15rem; }
+  .modal p { margin-bottom: 10px; font-size: 0.92rem; line-height: 1.4; }
+  .modal-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+  .modal-actions .btn { padding: 6px 12px; font-size: 0.8rem; }
+  .room-code { font-size: 2rem; font-weight: 900; text-align: center; letter-spacing: 6px; color: #c0392b; padding: 12px; background: #fff3cd; border-radius: 6px; margin: 10px 0; font-family: 'Courier New', monospace; }
+  .online-badge { padding: 2px 8px; border-radius: 12px; font-size: 0.7rem; font-weight: bold; }
+  .online-badge.host { background: #27ae60; color: #fff; }
+  .online-badge.client { background: #2980b9; color: #fff; }
+  .surrender-btn { background: #7f8c8d; color: #fff; padding: 3px 8px; font-size: 0.7rem; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; }
+  .surrender-btn:hover { background: #c0392b; }
+  .waiting-banner { background: #fff3cd; padding: 8px; border-radius: 4px; text-align: center; font-size: 0.88rem; margin-top: 6px; }
+  @media (max-width: 800px) { .cell .cell-name { font-size: 6px; } .cell .cell-price { font-size: 5.5px; } .token svg { width: 16px; height: 18px; } .sidebar { width: 95vw; } .center-title { font-size: 1.2rem; } h1 { font-size: 1rem; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎲 CỜ TỶ PHÚ 🎲</h1>
+  <button id="sound-btn" class="btn btn-grey" style="padding:6px 10px;font-size:0.8rem;">🔊 Âm Thanh</button>
+  <button id="save-menu-btn" class="btn btn-warning" style="padding:6px 10px;font-size:0.8rem;display:none;">💾 Lưu & Menu</button>
+  <button id="reset-btn" class="btn btn-danger" style="padding:6px 10px;font-size:0.8rem;">🔄 Reset</button>
+</header>
+
+<div class="main-layout">
+  <div id="board" class="board"></div>
+  <div class="sidebar">
+    <div class="panel">
+      <h3>👤 Người Chơi <span id="online-info"></span></h3>
+      <div id="players-list"></div>
+    </div>
+    <div class="panel">
+      <h3>📜 Nhật Ký</h3>
+      <div id="log-box" class="log-box"></div>
+    </div>
+  </div>
+</div>
+
+<div id="modal-overlay" class="modal-overlay">
+  <div class="modal">
+    <h2 id="modal-title">Thông báo</h2>
+    <div id="modal-text"></div>
+    <div id="modal-actions" class="modal-actions"></div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 1. DATA
+// ============================================================
+const PROPERTIES = {
+  1:  { id:1,  name:"TÂN KỲ TÂN QUÝ", type:"street", group:"green", price:60,  mortgage:30, houseCost:50,  hotelCost:50,  groupSize:2, rents:[2,10,30,90,160,250] },
+  2:  { id:2,  name:"LUỸ BÁN BÍCH",   type:"street", group:"green", price:60,  mortgage:30, houseCost:50,  hotelCost:50,  groupSize:2, rents:[4,20,60,180,320,450] },
+  3:  { id:3,  name:"BẾN XE CẦN GIUỘC", type:"station", group:"station", price:200, mortgage:100 },
+  4:  { id:4,  name:"QUANG TRUNG",    type:"street", group:"grey",  price:100, mortgage:50, houseCost:50,  hotelCost:50,  groupSize:3, rents:[6,30,90,270,400,550] },
+  5:  { id:5,  name:"NGUYỄN KIỆM",    type:"street", group:"grey",  price:100, mortgage:50, houseCost:50,  hotelCost:50,  groupSize:3, rents:[6,30,90,270,400,550] },
+  6:  { id:6,  name:"CỘNG HOÀ",       type:"street", group:"grey",  price:100, mortgage:50, houseCost:50,  hotelCost:50,  groupSize:3, rents:[8,40,100,300,450,600] },
+  7:  { id:7,  name:"HOÀNG VĂN THỤ",  type:"street", group:"blue",  price:100, mortgage:50, houseCost:100, hotelCost:100, groupSize:3, rents:[8,40,100,300,450,600] },
+  8:  { id:8,  name:"CÔNG TY ĐIỆN LỰC", type:"utility", group:"utility", price:200, mortgage:75 },
+  9:  { id:9,  name:"TRƯỜNG CHINH",   type:"street", group:"blue",  price:140, mortgage:70, houseCost:100, hotelCost:100, groupSize:3, rents:[10,50,150,450,600,750] },
+  10: { id:10, name:"LÊ ĐẠI HÀNH",    type:"street", group:"blue",  price:140, mortgage:70, houseCost:100, hotelCost:100, groupSize:3, rents:[10,50,150,450,600,750] },
+  11: { id:11, name:"BẾN XE MIỀN ĐÔNG", type:"station", group:"station", price:200, mortgage:100 },
+  12: { id:12, name:"NGUYỄN TRI PHƯƠNG", type:"street", group:"red", price:160, mortgage:80, houseCost:100, hotelCost:100, groupSize:3, rents:[12,60,180,500,700,900] },
+  13: { id:13, name:"KHA VẠN CÂN",    type:"street", group:"red",   price:180, mortgage:90, houseCost:100, hotelCost:100, groupSize:3, rents:[14,70,200,550,750,950] },
+  14: { id:14, name:"PHẠM THẾ HIỂN",  type:"street", group:"red",   price:180, mortgage:90, houseCost:100, hotelCost:100, groupSize:3, rents:[14,70,200,550,750,1000] },
+  15: { id:15, name:"HUỲNH TẤN PHÁT", type:"street", group:"pink",  price:200, mortgage:100, houseCost:150, hotelCost:150, groupSize:3, rents:[16,80,220,600,800,1000] },
+  16: { id:16, name:"HÙNG VƯƠNG",     type:"street", group:"pink",  price:220, mortgage:110, houseCost:150, hotelCost:150, groupSize:3, rents:[18,90,250,700,875,1050] },
+  17: { id:17, name:"HẬU GIANG",      type:"street", group:"pink",  price:240, mortgage:120, houseCost:150, hotelCost:150, groupSize:3, rents:[20,100,300,750,925,1100] },
+  18: { id:18, name:"BẾN XE CHỢ LỚN", type:"station", group:"station", price:200, mortgage:100 },
+  19: { id:19, name:"AN DƯƠNG VƯƠNG", type:"street", group:"yellow", price:260, mortgage:130, houseCost:150, hotelCost:150, groupSize:3, rents:[22,110,330,800,975,1150] },
+  20: { id:20, name:"NGUYỄN TRÃI",    type:"street", group:"yellow", price:260, mortgage:130, houseCost:150, hotelCost:150, groupSize:3, rents:[22,110,330,800,975,1150] },
+  21: { id:21, name:"CÔNG TY CẤP NƯỚC", type:"utility", group:"utility", price:200, mortgage:75 },
+  22: { id:22, name:"NGUYỄN TẤT THÀNH", type:"street", group:"yellow", price:280, mortgage:140, houseCost:150, hotelCost:150, groupSize:3, rents:[24,120,360,850,1025,1200] },
+  23: { id:23, name:"HAI BÀ TRƯNG",   type:"street", group:"orange", price:300, mortgage:150, houseCost:200, hotelCost:200, groupSize:3, rents:[26,130,390,900,1100,1275] },
+  24: { id:24, name:"VÕ THỊ SÁU",     type:"street", group:"orange", price:300, mortgage:150, houseCost:150, hotelCost:150, groupSize:3, rents:[26,130,390,900,1100,1275] },
+  25: { id:25, name:"LƯƠNG ĐỊNH CỦA", type:"street", group:"orange", price:320, mortgage:160, houseCost:200, hotelCost:200, groupSize:3, rents:[28,150,450,1000,1200,1400] },
+  26: { id:26, name:"BẾN XE MIỀN TÂY", type:"station", group:"station", price:200, mortgage:100 },
+  27: { id:27, name:"LÊ LỢI",         type:"street", group:"purple", price:350, mortgage:175, houseCost:200, hotelCost:200, groupSize:2, rents:[35,175,500,1100,1300,1500] },
+  28: { id:28, name:"NGUYỄN HUỆ",     type:"street", group:"purple", price:400, mortgage:200, houseCost:200, hotelCost:200, groupSize:2, rents:[50,200,600,1400,1700,2000] }
+};
+
+const COLOR_MAP = {
+  green: "#2ecc71", grey: "#95a5a6", blue: "#3498db", red: "#e74c3c",
+  pink: "#ff69b4", yellow: "#f1c40f", orange: "#e67e22", purple: "#8e44ad",
+  station: "#bdc3c7", utility: "#aed6f1"
+};
+
+const BOARD = [
+  { idx:0, type:"go", name:"BẮT ĐẦU", corner:true },
+  { idx:1, type:"prop", propId:1 }, { idx:2, type:"chest", name:"KHÍ VẬN" },
+  { idx:3, type:"prop", propId:2 }, { idx:4, type:"tax", name:"THUẾ THU NHẬP", amount:200 },
+  { idx:5, type:"prop", propId:3 }, { idx:6, type:"prop", propId:4 },
+  { idx:7, type:"chance", name:"CƠ HỘI" }, { idx:8, type:"prop", propId:5 },
+  { idx:9, type:"prop", propId:6 }, { idx:10, type:"jail", name:"THĂM TÙ", corner:true },
+  { idx:11, type:"prop", propId:7 }, { idx:12, type:"prop", propId:8 },
+  { idx:13, type:"prop", propId:9 }, { idx:14, type:"prop", propId:10 },
+  { idx:15, type:"prop", propId:11 }, { idx:16, type:"prop", propId:12 },
+  { idx:17, type:"chest", name:"KHÍ VẬN" }, { idx:18, type:"prop", propId:13 },
+  { idx:19, type:"prop", propId:14 }, { idx:20, type:"parking", name:"BÃI ĐẬU XE", corner:true },
+  { idx:21, type:"prop", propId:15 }, { idx:22, type:"chance", name:"CƠ HỘI" },
+  { idx:23, type:"prop", propId:16 }, { idx:24, type:"prop", propId:17 },
+  { idx:25, type:"prop", propId:18 }, { idx:26, type:"prop", propId:19 },
+  { idx:27, type:"prop", propId:20 }, { idx:28, type:"prop", propId:21 },
+  { idx:29, type:"prop", propId:22 }, { idx:30, type:"gotojail", name:"VÀO TÙ", corner:true },
+  { idx:31, type:"prop", propId:23 }, { idx:32, type:"prop", propId:24 },
+  { idx:33, type:"chest", name:"KHÍ VẬN" }, { idx:34, type:"prop", propId:25 },
+  { idx:35, type:"prop", propId:26 }, { idx:36, type:"chance", name:"CƠ HỘI" },
+  { idx:37, type:"prop", propId:27 }, { idx:38, type:"tax", name:"THUẾ ĐẶC BIỆT", amount:100 },
+  { idx:39, type:"prop", propId:28 }
+];
+
+const CHANCE_CARDS = [
+  { id:1, text:"Được bầu làm giám đốc. Trả mỗi người chơi $50.", action:{ type:"payEach", amount:50 } },
+  { id:2, text:"Nhà Bank lộn tiền. Lãnh $50.", action:{ type:"money", amount:50 } },
+  { id:3, text:"Kẻ gian móc túi. Trả $15.", action:{ type:"money", amount:-15 } },
+  { id:4, text:"Đi lùi 3 bước.", action:{ type:"moveBack", steps:3 } },
+  { id:5, text:"Đến ô NGUYỄN TRI PHƯƠNG.", action:{ type:"moveTo", idx:16 } },
+  { id:6, text:"Sửa chữa nhà: Trả $25/nhà, $100/khách sạn.", action:{ type:"repair", house:25, hotel:100 } },
+  { id:7, text:"Vào tù! Không đi ngang Bắt Đầu, không lãnh $200.", action:{ type:"goJail" } },
+  { id:8, text:"Gặp lại cố nhân. Lãnh $150.", action:{ type:"money", amount:150 } },
+  { id:9, text:"Tù Do Ra Tù. Giữ lại để sử dụng.", action:{ type:"getOutFree" } },
+  { id:10, text:"Đến ô CÔNG TY gần nhất. Trả gấp đôi hoặc mua nếu trống.", action:{ type:"nearestUtility", doubleRent:true } },
+  { id:11, text:"Đến ô BẾN XE gần nhất. Trả gấp đôi hoặc mua nếu trống.", action:{ type:"nearestStation", doubleRent:true } },
+  { id:12, text:"Đến ô TÂN KỲ TÂN QUÝ.", action:{ type:"moveTo", idx:1 } },
+  { id:13, text:"Đến ô NGUYỄN TẤT THÀNH. Qua Bắt Đầu lãnh $200.", action:{ type:"moveTo", idx:29 } },
+  { id:14, text:"Đến ô BẾN XE CẦN GIUỘC. Qua Bắt Đầu lãnh $200.", action:{ type:"moveTo", idx:5 } },
+  { id:15, text:"Đến ô BẾN XE gần nhất. Trả gấp đôi hoặc mua nếu trống.", action:{ type:"nearestStation", doubleRent:true } },
+  { id:16, text:"Đến ô BẾN XE gần nhất. Trả gấp đôi hoặc mua nếu trống.", action:{ type:"nearestStation", doubleRent:true } }
+];
+
+const CHEST_CARDS = [
+  { id:1, text:"Sửa đường: Trả $40/nhà, $115/khách sạn.", action:{ type:"repair", house:40, hotel:115 } },
+  { id:2, text:"Á Hậu. Lãnh $10.", action:{ type:"money", amount:10 } },
+  { id:3, text:"Nhà Bank lộn tiền. Lãnh $200.", action:{ type:"money", amount:200 } },
+  { id:4, text:"Thừa kế. Lãnh $100.", action:{ type:"money", amount:100 } },
+  { id:5, text:"Khám bệnh. Trả $50.", action:{ type:"money", amount:-50 } },
+  { id:6, text:"Bệnh viện. Trả $100.", action:{ type:"money", amount:-100 } },
+  { id:7, text:"Quà Giáng Sinh. Lãnh $100.", action:{ type:"money", amount:100 } },
+  { id:8, text:"Cho con đi học. Trả $150.", action:{ type:"money", amount:-150 } },
+  { id:9, text:"Tiền phục vụ. Lãnh $25.", action:{ type:"money", amount:25 } },
+  { id:10, text:"Đến ô Bắt Đầu. Lãnh $200.", action:{ type:"moveTo", idx:0 } },
+  { id:11, text:"Khai trương nhà hát. Thu mỗi người $50.", action:{ type:"collectEach", amount:50 } },
+  { id:12, text:"Lương hưu. Lãnh $200.", action:{ type:"money", amount:200 } },
+  { id:13, text:"Tù Do Ra Tù. Giữ lại.", action:{ type:"getOutFree" } },
+  { id:14, text:"Vào Tù! Không lãnh $200.", action:{ type:"goJail" } },
+  { id:15, text:"Quà khuyến mãi. Lãnh $50.", action:{ type:"money", amount:50 } },
+  { id:16, text:"Làm thêm giờ. Lãnh $20.", action:{ type:"money", amount:20 } }
+];
+
+const PLAYER_COLORS = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f"];
+const PLAYER_DEFAULTS = ["Đỏ", "Xanh Dương", "Xanh Lá", "Vàng"];
+const SAVE_KEY = "co_ty_phu_save_v5";
+const SESSION_PREFIX = "ctp_token_";
+const LAST_ROOM_KEY = "ctp_last_room";
+
+// ============================================================
+// 2. SOUND
+// ============================================================
+let audioCtx = null;
+let soundEnabled = true;
+
+function initAudio() {
+  if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playTone(freq, dur, type='sine', vol=0.12, delay=0) {
+  if (!audioCtx || !soundEnabled) return;
+  const t = audioCtx.currentTime + delay;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + dur);
+}
+
+function playSound(name) {
+  if (!soundEnabled) return;
+  initAudio();
+  if (!audioCtx) return;
+  switch(name) {
+    case 'dice': for (let i = 0; i < 8; i++) playTone(400 + Math.random() * 400, 0.05, 'square', 0.08, i * 0.06); break;
+    case 'diceResult': playTone(660, 0.12, 'triangle', 0.15); playTone(880, 0.15, 'triangle', 0.15, 0.1); break;
+    case 'move': playTone(600, 0.05, 'square', 0.06); break;
+    case 'popup': playTone(880, 0.1, 'sine', 0.14); playTone(1100, 0.13, 'sine', 0.14, 0.09); break;
+    case 'buy': playTone(523, 0.1, 'sine', 0.15); playTone(659, 0.1, 'sine', 0.15, 0.08); playTone(784, 0.15, 'sine', 0.15, 0.16); break;
+    case 'money': playTone(1200, 0.06, 'triangle', 0.12); playTone(1600, 0.08, 'triangle', 0.12, 0.06); break;
+    case 'win': [523, 659, 784, 1047].forEach((f, i) => playTone(f, 0.25, 'triangle', 0.18, i * 0.15)); break;
+    case 'lose': [400, 350, 300, 200].forEach((f, i) => playTone(f, 0.25, 'sawtooth', 0.15, i * 0.18)); break;
+    case 'jail': playTone(200, 0.3, 'sawtooth', 0.15); playTone(150, 0.4, 'sawtooth', 0.15, 0.25); break;
+  }
+}
+
+// ============================================================
+// 3. STATE
+// ============================================================
+function defaultState() {
+  return {
+    started: false,
+    players: [], currentPlayer: 0, dice: [1, 1], diceRolled: false,
+    phase: "roll", ownership: {}, chanceDeck: [], chestDeck: [],
+    log: [], debt: null, pendingPrompt: null, targetPos: null
+  };
+}
+let state = defaultState();
+
+let local = {
+  isHost: true, myPlayerId: 0, online: false, roomCode: null,
+  peer: null, hostConn: null, connections: [], myPeerId: null,
+  animating: false, modalKind: null, remoteAnim: null,
+  disconnected: false, gameOver: false,
+  currentJoinCode: null, currentJoinName: null,
+  isReconnectAttempt: false
+};
+
+let lastTokenCells = new Set();
+let lastPromptSig = null;
+let lastPromptSoundKey = null;
+
+// ============================================================
+// 4. SAVE / LOG / UTILS
+// ============================================================
+function saveState() {
+  if (!state.players.length || local.online) return;
+  try {
+    const s = { ...state,
+      chanceDeck: state.chanceDeck.map(c => c.id),
+      chestDeck: state.chestDeck.map(c => c.id),
+      log: state.log.slice(0, 25)
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(s));
+  } catch (e) {}
+}
+
+function loadState() {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (!raw) return false;
+  try {
+    const s = JSON.parse(raw);
+    s.chanceDeck = (s.chanceDeck || []).map(id => CHANCE_CARDS.find(c => c.id === id)).filter(Boolean);
+    s.chestDeck = (s.chestDeck || []).map(id => CHEST_CARDS.find(c => c.id === id)).filter(Boolean);
+    if (s.started === undefined) s.started = true;
+    state = { ...defaultState(), ...s };
+    return state.players && state.players.length > 0;
+  } catch (e) { return false; }
+}
+
+function clearSave() { localStorage.removeItem(SAVE_KEY); }
+
+function clearAllSessions() {
+  localStorage.removeItem(LAST_ROOM_KEY);
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(SESSION_PREFIX)) localStorage.removeItem(k);
+  }
+}
+
+function clearCurrentSession() {
+  localStorage.removeItem(LAST_ROOM_KEY);
+  if (local.currentJoinCode) localStorage.removeItem(SESSION_PREFIX + local.currentJoinCode.toUpperCase());
+}
+
+function addLog(msg) {
+  state.log.unshift(msg);
+  if (state.log.length > 30) state.log.pop();
+  renderLog();
+}
+
+function renderLog() {
+  const box = document.getElementById("log-box");
+  if (box) box.innerHTML = state.log.map(m => `<div class="log-entry">${m}</div>`).join("");
+}
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ============================================================
+// 5. INIT
+// ============================================================
+function initGame(numPlayers, names) {
+  state = defaultState();
+  state.started = true;
+  for (let i = 0; i < numPlayers; i++) {
+    state.players.push({
+      id: i, name: names[i] || PLAYER_DEFAULTS[i],
+      color: PLAYER_COLORS[i], money: 200, pos: 0,
+      inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false,
+      disconnectedAt: null
+    });
+  }
+  state.chanceDeck = shuffle(CHANCE_CARDS);
+  state.chestDeck = shuffle(CHEST_CARDS);
+  local.online = false; local.isHost = true; local.myPlayerId = 0;
+  local.animating = false; local.remoteAnim = null; local.disconnected = false;
+  local.gameOver = false; local.modalKind = null;
+  lastPromptSig = null; lastPromptSoundKey = null;
+  addLog("🎮 Bắt đầu! Mỗi người $200.");
+  addLog("🧭 Đi theo chiều kim đồng hồ từ Bắt Đầu.");
+  renderBoard();
+  renderAll();
+  saveState();
+}
+
+// ============================================================
+// 6. BOARD & RENDER
+// ============================================================
+function getGridPos(idx) {
+  if (idx === 0) return { r: 11, c: 1 };
+  if (idx >= 1 && idx <= 9) return { r: 11 - idx, c: 1 };
+  if (idx === 10) return { r: 1, c: 1 };
+  if (idx >= 11 && idx <= 19) return { r: 1, c: idx - 9 };
+  if (idx === 20) return { r: 1, c: 11 };
+  if (idx >= 21 && idx <= 29) return { r: idx - 19, c: 11 };
+  if (idx === 30) return { r: 11, c: 11 };
+  if (idx >= 31 && idx <= 39) return { r: 11, c: 41 - idx };
+  return { r: 1, c: 1 };
+}
+function getSide(idx) {
+  if (idx >= 1 && idx <= 9) return "left";
+  if (idx >= 11 && idx <= 19) return "top";
+  if (idx >= 21 && idx <= 29) return "right";
+  if (idx >= 31 && idx <= 39) return "bottom";
+  return "";
+}
+
+function renderBoard() {
+  const boardEl = document.getElementById("board");
+  boardEl.innerHTML = "";
+  lastTokenCells.clear();
+
+  const center = document.createElement("div");
+  center.className = "board-center";
+  center.innerHTML = `<div class="center-title">CỜ TỶ PHÚ</div>
+    <div class="dice-area"><div class="die" id="die1">🎲</div><div class="die" id="die2">🎲</div></div>
+    <div class="controls" id="controls"></div>
+    <div class="status-box" id="status-box">...</div>`;
+  boardEl.appendChild(center);
+
+  BOARD.forEach(cell => {
+    const { r, c } = getGridPos(cell.idx);
+    const side = getSide(cell.idx);
+    const div = document.createElement("div");
+    div.className = `cell ${side} ${cell.corner ? "corner" : ""}`;
+    div.style.gridRow = r; div.style.gridColumn = c;
+    div.id = `cell-${cell.idx}`;
+    div.onclick = () => showPropertyInfo(cell.idx);
+
+    if (cell.type === "prop") {
+      const p = PROPERTIES[cell.propId];
+      div.innerHTML = `<div class="color-bar" style="background:${COLOR_MAP[p.group]}"></div>
+        <div class="mortgaged-overlay"></div>
+        <div class="houses-display" id="houses-${cell.propId}"></div>
+        <div class="cell-name">${p.name}</div>
+        <div class="cell-price">$${p.price}</div>
+        <div class="owner-badge" id="owner-${cell.propId}"></div>
+        <div class="tokens" id="tokens-${cell.idx}"></div>`;
+    } else {
+      let icon = "❓";
+      if (cell.type === "go") icon = "🚀";
+      if (cell.type === "jail") icon = "🚔";
+      if (cell.type === "parking") icon = "🅿️";
+      if (cell.type === "gotojail") icon = "👮";
+      if (cell.type === "chance") icon = "❓";
+      if (cell.type === "chest") icon = "🎁";
+      if (cell.type === "tax") icon = "💰";
+      div.innerHTML = `<div style="font-size:14px;text-align:center;">${icon}</div>
+        <div class="cell-name">${cell.name}</div>
+        ${cell.amount ? `<div class="cell-price">-$${cell.amount}</div>` : ""}
+        <div class="tokens" id="tokens-${cell.idx}"></div>`;
+    }
+    boardEl.appendChild(div);
+  });
+  updateOwnershipVisuals();
+  updateTokens();
+}
+
+function updateOwnershipVisuals() {
+  Object.keys(PROPERTIES).forEach(pid => {
+    const badge = document.getElementById(`owner-${pid}`);
+    const housesEl = document.getElementById(`houses-${pid}`);
+    if (badge) badge.style.display = "none";
+    if (housesEl) housesEl.textContent = "";
+  });
+  BOARD.forEach(c => { const el = document.getElementById(`cell-${c.idx}`); if (el) el.classList.remove("mortgaged"); });
+  Object.entries(state.ownership).forEach(([pid, data]) => {
+    const badge = document.getElementById(`owner-${pid}`);
+    const housesEl = document.getElementById(`houses-${pid}`);
+    if (badge) { badge.style.display = "block"; badge.style.background = state.players[data.owner].color; }
+    if (housesEl) {
+      if (data.houses === 5) housesEl.textContent = "🏨";
+      else if (data.houses > 0) housesEl.textContent = "🏠".repeat(data.houses);
+    }
+    if (data.mortgaged) {
+      const cell = BOARD.find(c => c.type === "prop" && c.propId === +pid);
+      if (cell) { const el = document.getElementById(`cell-${cell.idx}`); if (el) el.classList.add("mortgaged"); }
+    }
+  });
+}
+
+function createTokenSVG(p) {
+  const c = p.color;
+  return `<svg viewBox="0 0 26 30" width="22" height="25" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="13" cy="28" rx="8" ry="2" fill="rgba(0,0,0,0.25)"/>
+    <rect x="8.5" y="20" width="3.5" height="6" rx="1.7" fill="#34495e"/>
+    <rect x="14" y="20" width="3.5" height="6" rx="1.7" fill="#34495e"/>
+    <rect x="6.5" y="11" width="13" height="10" rx="4.5" fill="${c}" stroke="#fff" stroke-width="0.8"/>
+    <rect x="3.5" y="13" width="4.5" height="2.8" rx="1.4" fill="${c}"/>
+    <rect x="18" y="13" width="4.5" height="2.8" rx="1.4" fill="${c}"/>
+    <circle cx="13" cy="7.5" r="5.2" fill="#ffe0bd" stroke="#333" stroke-width="0.6"/>
+    <path d="M7.8 7.2 A5.2 5.2 0 0 1 18.2 7.2 L18.2 5.8 Q13 1.6 7.8 5.8 Z" fill="${c}" stroke="#333" stroke-width="0.4"/>
+    <circle cx="11" cy="8" r="0.9" fill="#222"/><circle cx="15" cy="8" r="0.9" fill="#222"/>
+    <path d="M11.5 10 Q13 11.2 14.5 10" stroke="#c0392b" stroke-width="0.6" fill="none"/>
+    <circle cx="21" cy="23" r="4.2" fill="#fff" stroke="#333" stroke-width="0.7"/>
+    <text x="21" y="25" font-size="5.5" font-weight="bold" text-anchor="middle" fill="#111">${p.id+1}</text>
+  </svg>`;
+}
+
+function tokenOffset(i, n) {
+  const offs = { 1: [[0,0]], 2: [[-8,0],[8,0]], 3: [[-8,-6],[8,-6],[0,8]], 4: [[-8,-8],[8,-8],[-8,8],[8,8]] };
+  return (offs[n] || offs[4])[i] || [0,0];
+}
+
+function updateTokens() {
+  lastTokenCells.forEach(idx => {
+    const el = document.getElementById(`tokens-${idx}`);
+    if (el) el.innerHTML = "";
+  });
+  lastTokenCells.clear();
+
+  const groups = {};
+  state.players.forEach(p => { if (!p.bankrupt) (groups[p.pos] ||= []).push(p); });
+  Object.entries(groups).forEach(([pos, list]) => {
+    const cont = document.getElementById(`tokens-${pos}`);
+    if (!cont) return;
+    lastTokenCells.add(+pos);
+    list.forEach((p, i) => {
+      const t = document.createElement("div");
+      t.className = "token";
+      t.innerHTML = createTokenSVG(p);
+      const [dx, dy] = tokenOffset(i, list.length);
+      t.style.left = `calc(50% + ${dx}px)`;
+      t.style.top = `calc(50% + ${dy}px)`;
+      cont.appendChild(t);
+    });
+  });
+}
+
+function renderPlayers() {
+  const el = document.getElementById("players-list");
+  if (!el) return;
+  el.innerHTML = "";
+  state.players.forEach((p, idx) => {
+    const props = Object.keys(state.ownership).filter(k => state.ownership[k].owner === idx);
+    const card = document.createElement("div");
+    const isMe = local.online && idx === local.myPlayerId;
+    const isCurrent = idx === state.currentPlayer && state.started;
+    card.className = `player-card ${isCurrent ? "active" : ""}`;
+    card.style.borderLeftColor = p.color;
+    const propsHtml = props.length ? props.map(k => {
+      const own = state.ownership[k];
+      const cls = own.mortgaged ? "mortgaged" : "";
+      return `<span class="prop-tag ${cls}">${PROPERTIES[k].name}${own.houses === 5 ? " 🏨" : own.houses > 0 ? " " + "🏠".repeat(own.houses) : ""}</span>`;
+    }).join("") : "<i>Chưa có tài sản</i>";
+
+    let dcBadge = "";
+    if (p.disconnectedAt) {
+      const elapsed = Math.floor((Date.now() - p.disconnectedAt) / 1000);
+      const remain = Math.max(0, 300 - elapsed);
+      const mm = Math.floor(remain / 60);
+      const ss = (remain % 60).toString().padStart(2, "0");
+      dcBadge = `<div style="color:#e67e22;font-size:0.7rem;margin-top:2px;">🔌 Mất kết nối — đợi ${mm}:${ss}</div>`;
+    }
+
+    const surrenderBtn = (local.online && isMe && !p.bankrupt && !local.gameOver)
+      ? `<button class="surrender-btn" onclick="doSurrender()">🏳️ Đầu Hàng</button>` : "";
+
+    card.innerHTML = `
+      <div class="player-header">
+        <span>${p.name} ${isMe ? "⭐" : ""} ${p.inJail ? "🔒" : ""} ${p.getOutFree > 0 ? `🎫x${p.getOutFree}` : ""}</span>
+        <span style="color:#ffd700;">$${p.money}${surrenderBtn}</span>
+      </div>
+      <div class="player-props">${propsHtml}</div>${dcBadge}`;
+    el.appendChild(card);
+  });
+}
+
+function updateDiceDisplay() {
+  const d1 = document.getElementById("die1"), d2 = document.getElementById("die2");
+  if (!d1 || !d2) return;
+  if (state.diceRolled) { d1.textContent = state.dice[0]; d2.textContent = state.dice[1]; }
+  else { d1.textContent = "🎲"; d2.textContent = "🎲"; }
+}
+
+function renderAll() {
+  updateOwnershipVisuals();
+  updateTokens();
+  renderPlayers();
+  updateDiceDisplay();
+  renderLog();
+  updateControls();
+  renderPendingPrompt();
+  const smb = document.getElementById("save-menu-btn");
+  if (smb) smb.style.display = (!local.online && state.players.length > 0 && !local.gameOver) ? "inline-block" : "none";
+}
+
+function commit() {
+  renderAll();
+  if (local.online) { if (local.isHost) broadcastState(); }
+  else saveState();
+}
+
+// ============================================================
+// 7. PROMPTS
+// ============================================================
+function renderPendingPrompt() {
+  const pp = state.pendingPrompt;
+  if (!pp) {
+    lastPromptSig = null;
+    lastPromptSoundKey = null;
+    if (local.modalKind === "prompt") closeModal();
+    return;
+  }
+  const interactive = !local.online || pp.playerId === local.myPlayerId;
+  const sig = JSON.stringify({
+    pp, interactive,
+    m: state.players.map(p => p.money),
+    o: state.ownership
+  });
+  if (sig === lastPromptSig && local.modalKind === "prompt") return;
+  lastPromptSig = sig;
+
+  const soundKey = pp.type + ":" + pp.playerId + ":" + (pp.propId ?? "") + ":" + (pp.cardId ?? "") + ":" + (pp.debt?.amount ?? "");
+  if (soundKey !== lastPromptSoundKey) {
+    lastPromptSoundKey = soundKey;
+    playSound("popup");
+  }
+
+  if (pp.type === "buy") renderBuyPrompt(pp, interactive);
+  else if (pp.type === "build") renderBuildPrompt(pp, interactive);
+  else if (pp.type === "card") renderCardPrompt(pp, interactive);
+  else if (pp.type === "debt") renderDebtPrompt(pp, interactive);
+  else if (pp.type === "assets") renderAssetsPrompt(pp, interactive);
+}
+
+function renderBuyPrompt(pp, interactive) {
+  const prop = PROPERTIES[pp.propId];
+  const p = state.players[pp.playerId];
+  let html = `<p>Giá mua: <strong>$${prop.price}</strong> | Cầm cố: $${prop.mortgage}</p>` +
+    (prop.type === "street"
+      ? `<p>Thuê gốc: $${prop.rents[0]} | Xây nhà: $${prop.houseCost}/nhà</p>`
+      : prop.type === "station"
+      ? `<p>Thuê bến xe: $25 / $50 / $100 / $200</p>`
+      : `<p>Thuê: 4x hoặc 10x xúc xắc</p>`);
+
+  if (!interactive) {
+    html += `<p class="waiting-banner">⏳ Đang chờ <strong>${p.name}</strong> quyết định...</p>`;
+    showModal(`🏠 ${p.name} cân nhắc mua ${prop.name}`, html, [], "prompt");
+    return;
+  }
+  showModal(`Mua ${prop.name}?`, html, [
+    { text: `Mua ($${prop.price})`, cls: "btn-primary", onClick: () => doAction("buyProp", { propId: pp.propId }) },
+    { text: "Không mua", cls: "btn-danger", onClick: () => doAction("skipBuy", {}) }
+  ], "prompt");
+}
+
+function renderBuildPrompt(pp, interactive) {
+  const prop = PROPERTIES[pp.propId];
+  const own = state.ownership[pp.propId];
+  const p = state.players[pp.playerId];
+  const canBuild = prop.type === "street" && own.houses < 5 && !own.mortgaged && p.money >= prop.houseCost;
+
+  let html = "";
+  if (prop.type === "street") {
+    html = `<p>Số nhà: ${own.houses === 5 ? "Khách sạn" : own.houses + " nhà"}</p>
+            <p>Thuê hiện tại: $${getRentValue(pp.propId)}</p>`;
+    if (own.mortgaged) html += `<p><em>Đang cầm cố — không thể xây.</em></p>`;
+  } else {
+    html = `<p>Tài sản thuộc quyền sở hữu của ${p.name}.</p>`;
+  }
+
+  if (!interactive) {
+    html += `<p class="waiting-banner">⏳ Đang chờ <strong>${p.name}</strong> quyết định...</p>`;
+    showModal(`🏠 ${p.name} tại ${prop.name}`, html, [], "prompt");
+    return;
+  }
+
+  const buttons = [];
+  if (canBuild) {
+    const label = own.houses === 4 ? `Xây Khách Sạn ($${prop.hotelCost})` : `Xây Nhà ($${prop.houseCost})`;
+    buttons.push({ text: label, cls: "btn-primary", onClick: () => doAction("build", { propId: pp.propId }) });
+  }
+  buttons.push({ text: "Bỏ qua", cls: "btn-info", onClick: () => doAction("skipBuild", {}) });
+  showModal(`Ô đất của bạn: ${prop.name}`, html, buttons, "prompt");
+}
+
+function renderCardPrompt(pp, interactive) {
+  const deck = pp.deckType === "chance" ? CHANCE_CARDS : CHEST_CARDS;
+  const card = deck.find(c => c.id === pp.cardId);
+  if (!card) return;
+  const p = state.players[pp.playerId];
+  const title = pp.deckType === "chance" ? "❓ Thẻ Cơ Hội" : "🎁 Thẻ Khí Vận";
+  let html = `<p><strong>${card.text}</strong></p>`;
+
+  if (!interactive) {
+    html += `<p class="waiting-banner">⏳ <strong>${p.name}</strong> đang thực hiện thẻ...</p>`;
+    showModal(`${title} — ${p.name}`, html, [], "prompt");
+    return;
+  }
+  showModal(title, html, [
+    { text: "Thực hiện", cls: "btn-primary", onClick: () => doAction("cardApply", {}) }
+  ], "prompt");
+}
+
+function renderDebtPrompt(pp, interactive) {
+  const d = pp.debt;
+  const debtor = state.players[d.debtorId];
+  const props = Object.keys(state.ownership).filter(pid => state.ownership[pid].owner === debtor.id);
+  const creditorName = d.creditorType === "bank" ? "Ngân hàng 🏦"
+    : d.creditorType === "player" ? state.players[d.creditorId].name
+    : "Tất cả người chơi khác";
+
+  let html = `<p><strong style="color:#c0392b;font-size:1.05rem;">NỢ: $${d.amount}</strong></p>
+    <p>Chủ nợ: <strong>${creditorName}</strong></p>
+    <p>Tiền hiện có của ${debtor.name}: <strong>$${debtor.money}</strong> — Lý do: <em>${d.reason}</em></p>`;
+
+  if (!interactive) {
+    html += `<p class="waiting-banner">⏳ Đang chờ <strong>${debtor.name}</strong> giải quyết nợ...</p>`;
+    showModal(`⚠️ ${debtor.name} Đang Nợ`, html, [], "prompt");
+    return;
+  }
+
+  html += `<p style="font-size:0.82rem;background:#fff3cd;padding:6px;border-radius:4px;">💡 Cầm cố đất / bán nhà để trả nợ.</p>
+    <p style="margin-top:8px;font-weight:bold;">Tài sản của bạn:</p>`;
+  const buttons = [];
+  if (props.length === 0) {
+    html += `<p><i>Bạn không còn tài sản nào.</i></p>`;
+  } else {
+    props.forEach(pid => {
+      const prop = PROPERTIES[pid];
+      const own = state.ownership[pid];
+      let opts = "";
+      if (own.mortgaged) {
+        const cost = Math.ceil(prop.mortgage * 1.2);
+        if (debtor.money >= cost) opts += `<button class="btn btn-info" data-act="unmortgage" data-pid="${pid}" style="padding:3px 8px;font-size:0.72rem;">Chuộc lại (-$${cost})</button>`;
+        else opts += `<span style="font-size:0.72rem;color:#888;">Đã cầm cố (cần $${cost})</span>`;
+      } else if (own.houses > 0) {
+        const sv = Math.floor(prop.houseCost / 2);
+        opts += `<button class="btn btn-warning" data-act="sellHouse" data-pid="${pid}" style="padding:3px 8px;font-size:0.72rem;">Bán 1 ${own.houses === 5 ? "KS" : "nhà"} (+$${sv})</button>`;
+      } else {
+        opts += `<button class="btn btn-info" data-act="mortgage" data-pid="${pid}" style="padding:3px 8px;font-size:0.72rem;">Cầm cố (+$${prop.mortgage})</button>`;
+      }
+      html += `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed #ccc;">
+        <span style="font-size:0.78rem;"><strong style="color:${COLOR_MAP[prop.group]};">●</strong> ${prop.name} ${own.houses === 5 ? "🏨" : own.houses > 0 ? "🏠".repeat(own.houses) : ""}</span>
+        <span>${opts}</span>
+      </div>`;
+    });
+  }
+  if (debtor.money >= d.amount) {
+    buttons.push({ text: `💵 Trả Nợ ($${d.amount})`, cls: "btn-primary", onClick: () => doAction("resolveDebt", {}) });
+  }
+  buttons.push({ text: "💀 Phá Sản", cls: "btn-danger", onClick: () => doAction("bankrupt", {}) });
+  showModal("⚠️ Bạn Đang Nợ", html, buttons, "prompt");
+  document.getElementById("modal-text").querySelectorAll("button[data-act]").forEach(btn => {
+    btn.onclick = () => {
+      const pid = +btn.dataset.pid, act = btn.dataset.act;
+      doAction(act, { propId: pid });
+    };
+  });
+}
+
+function renderAssetsPrompt(pp, interactive) {
+  const p = state.players[pp.playerId];
+  const props = Object.keys(state.ownership)
+    .filter(pid => state.ownership[pid].owner === p.id)
+    .sort((a, b) => PROPERTIES[a].id - PROPERTIES[b].id);
+
+  if (props.length === 0) {
+    showModal(`🏠 Tài sản của ${p.name}`, "<p>Chưa có tài sản.</p>",
+      interactive ? [{ text: "Đóng", cls: "btn-info", onClick: () => doAction("closeAssets", {}) }] : [], "prompt");
+    return;
+  }
+
+  let html = `<p>Tiền hiện có: <strong style="color:#27ae60;font-size:1.05rem;">$${p.money}</strong></p>`;
+  if (interactive) {
+    html += `<p style="font-size:0.78rem;color:#666;">💡 Chỉ <strong>cầm cố / chuộc lại / bán nhà</strong>. Muốn <strong>xây nhà</strong>, hãy dừng chân tại ô đất đó.</p>`;
+  } else {
+    html += `<p class="waiting-banner">⏳ <strong>${p.name}</strong> đang quản lý tài sản...</p>`;
+  }
+  html += `<div style="display:flex;flex-direction:column;gap:6px;">`;
+
+  props.forEach(pid => {
+    const prop = PROPERTIES[pid];
+    const own = state.ownership[pid];
+    let status, btns = [];
+    if (own.mortgaged) {
+      const cost = Math.ceil(prop.mortgage * 1.2);
+      status = `<span style="color:#c0392b;font-weight:bold;">🔒 Cầm cố</span>`;
+      if (interactive) {
+        const can = p.money >= cost;
+        btns.push(`<button class="btn btn-primary" data-act="unmortgage" data-pid="${pid}" ${can ? "" : "disabled"} style="padding:4px 8px;font-size:0.72rem;">🏦 Chuộc (-$${cost})</button>`);
+        if (!can) btns.push(`<span style="font-size:0.68rem;color:#c0392b;">cần $${cost}</span>`);
+      }
+    } else if (prop.type === "street") {
+      status = own.houses === 5 ? "🏨 Khách sạn" : own.houses > 0 ? "🏠".repeat(own.houses) : "Chưa xây";
+      if (interactive) {
+        if (own.houses === 0) btns.push(`<button class="btn btn-info" data-act="mortgage" data-pid="${pid}" style="padding:4px 8px;font-size:0.72rem;">💰 Cầm cố (+$${prop.mortgage})</button>`);
+        if (own.houses > 0) {
+          const sv = Math.floor(prop.houseCost / 2);
+          btns.push(`<button class="btn btn-warning" data-act="sellHouse" data-pid="${pid}" style="padding:4px 8px;font-size:0.72rem;">🔨 Bán (+$${sv})</button>`);
+        }
+      }
+    } else {
+      status = "Chưa cầm cố";
+      if (interactive) btns.push(`<button class="btn btn-info" data-act="mortgage" data-pid="${pid}" style="padding:4px 8px;font-size:0.72rem;">💰 Cầm cố (+$${prop.mortgage})</button>`);
+    }
+    html += `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px;background:#f5f5f5;border-radius:4px;border-left:4px solid ${COLOR_MAP[prop.group]};">
+      <div style="flex:1;min-width:0;">
+        <div style="font-weight:bold;font-size:0.8rem;">${prop.name}</div>
+        <div style="font-size:0.7rem;color:#555;">${status}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">${btns.join("")}</div>
+    </div>`;
+  });
+  html += `</div>`;
+
+  const modalButtons = interactive ? [{ text: "Đóng", cls: "btn-info", onClick: () => doAction("closeAssets", {}) }] : [];
+  showModal(`🏠 Tài sản của ${p.name}`, html, modalButtons, "prompt");
+
+  if (interactive) {
+    document.getElementById("modal-text").querySelectorAll("button[data-act]").forEach(btn => {
+      btn.onclick = () => {
+        const pid = +btn.dataset.pid, act = btn.dataset.act;
+        doAction(act, { propId: pid });
+      };
+    });
+  }
+}
+
+// ============================================================
+// 8. ACTION DISPATCH
+// ============================================================
+function doAction(kind, data = {}) {
+  if (local.gameOver) return;
+  if (local.online && !local.isHost) {
+    if (local.disconnected || !local.hostConn || !local.hostConn.open) return;
+    if (kind === "roll") {
+      if (local.animating) return;
+      local.animating = true;
+      updateControls();
+      setTimeout(() => {
+        if (local.online && !local.isHost && local.animating) {
+          local.animating = false;
+          updateControls();
+        }
+      }, 5000);
+    }
+    local.hostConn.send({ type: "action", kind, data });
+    return;
+  }
+  runAction(kind, data);
+}
+
+function doSurrender() {
+  if (!local.online || local.gameOver) return;
+  if (!confirm("Bạn có chắc muốn đầu hàng? Bạn sẽ bị loại khỏi cuộc chơi.")) return;
+  if (local.isHost) {
+    const p = state.players[local.myPlayerId];
+    if (p && !p.bankrupt) hostSurrender(p);
+  } else {
+    if (local.disconnected || !local.hostConn || !local.hostConn.open) return;
+    local.hostConn.send({ type: "action", kind: "surrender", data: {} });
+  }
+}
+
+async function runAction(kind, data) {
+  if (local.gameOver) return;
+  const p = state.players[state.currentPlayer];
+  if (!p) return;
+
+  if (kind === "openAssets") {
+    state.pendingPrompt = { type: "assets", playerId: state.currentPlayer };
+    commit();
+    return;
+  }
+  if (kind === "closeAssets") {
+    state.pendingPrompt = null;
+    closeModal();
+    commit();
+    return;
+  }
+
+  switch (kind) {
+    case "roll":
+      if (local.animating || state.phase !== "roll" || p.bankrupt) return;
+      await hostRollDice(p);
+      break;
+    case "buyProp":
+      if (state.pendingPrompt?.type !== "buy") return;
+      hostBuyProp(p, data.propId);
+      break;
+    case "skipBuy":
+      if (state.pendingPrompt?.type !== "buy") return;
+      hostSkipBuy(p);
+      break;
+    case "build":
+      if (state.pendingPrompt?.type !== "build") return;
+      hostBuild(p, data.propId);
+      break;
+    case "skipBuild":
+      if (state.pendingPrompt?.type !== "build") return;
+      hostSkipBuild(p);
+      break;
+    case "endTurn":
+      if (state.phase !== "end") return;
+      hostEndTurn();
+      break;
+    case "mortgage":
+      hostMortgage(p, data.propId);
+      break;
+    case "unmortgage":
+      hostUnmortgage(p, data.propId);
+      break;
+    case "sellHouse":
+      hostSellHouse(p, data.propId);
+      break;
+    case "resolveDebt":
+      hostResolveDebt(p);
+      break;
+    case "bankrupt":
+      hostBankrupt(p);
+      break;
+    case "jailPay":
+      hostJailPay(p);
+      break;
+    case "jailCard":
+      hostJailCard(p);
+      break;
+    case "cardApply":
+      if (state.pendingPrompt?.type !== "card") return;
+      hostApplyCard(p);
+      break;
+  }
+}
+
+// ============================================================
+// 9. UPDATE CONTROLS
+// ============================================================
+function updateControls() {
+  if (!state.players.length) return;
+  const controls = document.getElementById("controls");
+  const status = document.getElementById("status-box");
+  if (!controls || !status) return;
+  const p = state.players[state.currentPlayer];
+  controls.innerHTML = "";
+
+  if (local.gameOver) {
+    status.textContent = "🏁 Ván đã kết thúc.";
+    return;
+  }
+
+  if (!state.started) {
+    if (local.online && local.isHost) {
+      const btnStart = document.createElement("button");
+      btnStart.className = "btn btn-primary";
+      btnStart.textContent = "🚀 Bắt Đầu";
+      btnStart.disabled = state.players.length < 2;
+      btnStart.onclick = startOnlineGame;
+      controls.appendChild(btnStart);
+      const btnWait = document.createElement("button");
+      btnWait.className = "btn btn-info";
+      btnWait.textContent = "📋 Mã Phòng";
+      btnWait.onclick = showWaitingModal;
+      controls.appendChild(btnWait);
+      status.textContent = `Phòng #${local.roomCode} — Người chơi: ${state.players.length}/4. Chờ thêm hoặc bắt đầu.`;
+    } else if (local.online) {
+      status.textContent = "⏳ Đang chờ Host bắt đầu...";
+    } else {
+      status.textContent = "Chưa bắt đầu.";
+    }
+    return;
+  }
+
+  if (local.online && local.disconnected) {
+    status.textContent = "🔌 Mất kết nối — đang chờ kết nối lại...";
+    return;
+  }
+
+  if (local.animating) {
+    const nm = state.players[state.currentPlayer]?.name || "";
+    const moving = local.remoteAnim?.type === "moving" || state.phase === "moving" || state.phase === "landing";
+    status.textContent = moving ? `🚶 ${nm} đang di chuyển...` : `🎲 ${nm} đang lắc xúc xắc...`;
+    return;
+  }
+
+  const isMyTurn = !local.online || local.myPlayerId === state.currentPlayer;
+
+  if (!p) return;
+  if (p.bankrupt) {
+    if (!local.online || local.isHost) { hostEndTurn(); return; }
+    status.textContent = "⏳ Đang chờ...";
+    return;
+  }
+
+  if (!isMyTurn) {
+    if (local.remoteAnim?.type === "rolling") status.textContent = `🎲 ${p.name} đang lắc xúc xắc...`;
+    else if (local.remoteAnim?.type === "moving") status.textContent = `🚶 ${p.name} đang di chuyển...`;
+    else status.textContent = `⏳ Đang chờ ${p.name}...`;
+    return;
+  }
+
+  if (state.phase === "roll") {
+    const btnRoll = document.createElement("button");
+    btnRoll.className = "btn btn-primary";
+    btnRoll.textContent = "🎲 Lắc Xúc Xắc";
+    btnRoll.onclick = () => doAction("roll", {});
+    controls.appendChild(btnRoll);
+
+    if (p.inJail) {
+      const btnPay = document.createElement("button");
+      btnPay.className = "btn btn-warning";
+      btnPay.textContent = "💵 Nộp $50 Ra Tù";
+      btnPay.disabled = p.money < 50;
+      btnPay.onclick = () => doAction("jailPay", {});
+      controls.appendChild(btnPay);
+
+      if (p.getOutFree > 0) {
+        const btnCard = document.createElement("button");
+        btnCard.className = "btn btn-info";
+        btnCard.textContent = "🎫 Dùng Thẻ Ra Tù";
+        btnCard.onclick = () => doAction("jailCard", {});
+        controls.appendChild(btnCard);
+      }
+    }
+    status.textContent = `Lượt của ${p.name} — Nhấn Lắc Xúc Xắc.`;
+  } else if (state.phase === "end") {
+    const btnEnd = document.createElement("button");
+    btnEnd.className = "btn btn-info";
+    btnEnd.textContent = "➡️ Kết Thúc Lượt";
+    btnEnd.onclick = () => doAction("endTurn", {});
+    controls.appendChild(btnEnd);
+    status.textContent = `Lượt của ${p.name} — Hoàn tất hành động.`;
+  } else if (state.phase === "action" || state.phase === "debt") {
+    status.textContent = `Lượt của ${p.name} — Hãy chọn trong hộp thoại.`;
+  } else if (state.phase === "rolling" || state.phase === "moving" || state.phase === "landing") {
+    status.textContent = `⏳ ${p.name} đang thực hiện lượt...`;
+  } else {
+    status.textContent = `Lượt của ${p.name}.`;
+  }
+
+  if ((state.phase === "roll" || state.phase === "end") && !local.animating && p && !p.bankrupt) {
+    const ownedCount = Object.values(state.ownership).filter(o => o.owner === p.id).length;
+    if (ownedCount > 0) {
+      const btnAssets = document.createElement("button");
+      btnAssets.className = "btn btn-purple";
+      btnAssets.textContent = "🏠 Quản Lý Tài Sản";
+      btnAssets.onclick = () => doAction("openAssets", {});
+      controls.appendChild(btnAssets);
+    }
+  }
+}
+
+// ============================================================
+// 10. GAME FLOW (HOST / OFFLINE)
+// ============================================================
+async function hostRollDice(p) {
+  local.animating = true;
+  state.phase = "rolling";
+  local.remoteAnim = { type: "rolling", id: p.id };
+  updateControls();
+
+  playSound("dice");
+  broadcastAnim({ kind: "diceStart" });
+  const die1 = document.getElementById("die1"), die2 = document.getElementById("die2");
+  if (die1) die1.classList.add("rolling");
+  if (die2) die2.classList.add("rolling");
+
+  for (let i = 0; i < 14; i++) {
+    if (die1) die1.textContent = Math.floor(Math.random() * 6) + 1;
+    if (die2) die2.textContent = Math.floor(Math.random() * 6) + 1;
+    await sleep(55);
+  }
+  const d1 = Math.floor(Math.random() * 6) + 1;
+  const d2 = Math.floor(Math.random() * 6) + 1;
+  if (die1) { die1.classList.remove("rolling"); die1.textContent = d1; }
+  if (die2) { die2.classList.remove("rolling"); die2.textContent = d2; }
+  playSound("diceResult");
+
+  state.dice = [d1, d2];
+  state.diceRolled = true;
+  addLog(`🎲 ${p.name} lắc ${d1} + ${d2} = ${d1 + d2}${d1 === d2 ? " (Đôi!)" : ""}`);
+  broadcastAnim({ kind: "diceResult", d1, d2 });
+  local.remoteAnim = null;
+
+  await sleep(600);
+
+  if (p.inJail) {
+    if (d1 === d2) {
+      p.inJail = false;
+      addLog(`🔓 ${p.name} lắc đôi và ra tù!`);
+      await hostMovePlayerBy(p, d1 + d2);
+    } else {
+      p.jailTurns++;
+      addLog(`🔒 ${p.name} không lắc đôi, ở tù.`);
+      local.animating = false;
+      local.remoteAnim = null;
+      state.phase = "end";
+      commit();
+    }
+    return;
+  }
+  await hostMovePlayerBy(p, d1 + d2);
+}
+
+async function hostMovePlayerBy(p, steps) {
+  const target = (p.pos + steps) % 40;
+  state.phase = "moving";
+  local.remoteAnim = { type: "moving", id: p.id };
+  await hostAnimateTo(p, target, true, true);
+  local.animating = false;
+  local.remoteAnim = null;
+  state.phase = "landing";
+  state.targetPos = target;
+  await handleLanding(p, false);
+}
+
+async function hostAnimateTo(p, targetIdx, forward = true, collectGo = true) {
+  let guard = 0;
+  while (p.pos !== targetIdx && guard < 200) {
+    if (forward) {
+      p.pos = (p.pos + 1) % 40;
+      if (collectGo && p.pos === 0) {
+        p.money += 200;
+        addLog(`💰 ${p.name} qua Bắt Đầu +$200.`);
+        renderPlayers();
+        broadcastMoney(p.id, p.money);
+        playSound("money");
+      }
+    } else {
+      p.pos = (p.pos - 1 + 40) % 40;
+    }
+    updateTokens();
+    playSound("move");
+    broadcastMoveStep(p.id, p.pos);
+    await sleep(130);
+    guard++;
+  }
+  await sleep(220);
+}
+
+async function handleLanding(p, doubleRent = false) {
+  const cell = BOARD[p.pos];
+  addLog(`📍 ${p.name} dừng tại ${getCellDisplayName(cell)}.`);
+
+  if (cell.type === "go") { state.phase = "end"; commit(); }
+  else if (cell.type === "jail") { addLog(`🚔 ${p.name} chỉ ghé thăm tù.`); state.phase = "end"; commit(); }
+  else if (cell.type === "parking") { addLog(`🅿️ ${p.name} nghỉ ngơi.`); state.phase = "end"; commit(); }
+  else if (cell.type === "gotojail") { await hostGoToJail(p); }
+  else if (cell.type === "tax") {
+    const amt = cell.amount || 100;
+    const paid = hostPayMoney(p, amt, "bank", null, `Thuế ${cell.name}`);
+    if (paid) { state.phase = "end"; commit(); }
+  } else if (cell.type === "chance") { hostDrawCard(p, "chance"); }
+  else if (cell.type === "chest") { hostDrawCard(p, "chest"); }
+  else if (cell.type === "prop") {
+    const pid = cell.propId;
+    const own = state.ownership[pid];
+    if (!own) {
+      if (p.money < PROPERTIES[pid].price) {
+        addLog(`❌ ${p.name} không đủ tiền mua ${PROPERTIES[pid].name} ($${PROPERTIES[pid].price}).`);
+        state.pendingPrompt = null;
+        state.phase = "end";
+        closeModal();
+        renderAll();
+        if (local.online && local.isHost) broadcastState();
+        saveState();
+        return;
+      }
+      state.pendingPrompt = { type: "buy", propId: pid, playerId: p.id };
+      state.phase = "action";
+      if (local.online && local.isHost) broadcastState();
+      renderPendingPrompt();
+    } else if (own.owner === p.id) {
+      state.pendingPrompt = { type: "build", propId: pid, playerId: p.id };
+      state.phase = "action";
+      commit();
+    } else {
+      const prop = PROPERTIES[pid];
+      if (own.mortgaged) {
+        addLog(`🏦 ${prop.name} đang cầm cố, ${p.name} không trả thuê.`);
+        state.phase = "end"; commit();
+      } else {
+        const rent = getRentValue(pid, state.dice[0] + state.dice[1], doubleRent);
+        const paid = hostPayMoney(p, rent, "player", own.owner, `Thuê ${prop.name}`);
+        if (paid) { state.phase = "end"; commit(); }
+      }
+    }
+  }
+}
+
+function getCellDisplayName(cell) {
+  if (cell.type === "prop") return PROPERTIES[cell.propId].name;
+  return cell.name || "";
+}
+
+// ============================================================
+// 11. MONEY & DEBT
+// ============================================================
+function hostPayMoney(p, amount, creditorType, creditorId, reason) {
+  if (amount <= 0) return true;
+  if (p.money >= amount) {
+    p.money -= amount;
+    if (creditorType === "player" && creditorId != null) {
+      state.players[creditorId].money += amount;
+      addLog(`💸 ${p.name} trả $${amount} (${reason}) cho ${state.players[creditorId].name}.`);
+    } else {
+      addLog(`💸 ${p.name} trả $${amount} (${reason}).`);
+    }
+    playSound("money");
+    renderPlayers();
+    return true;
+  }
+  state.debt = { debtorId: p.id, creditorType, creditorId, amount, reason };
+  state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+  state.phase = "debt";
+  addLog(`⚠️ ${p.name} không đủ tiền trả $${amount} (${reason}). Ghi nợ.`);
+  commit();
+  return false;
+}
+
+function hostPayEach(p, amount) {
+  const others = state.players.filter(x => x.id !== p.id && !x.bankrupt);
+  const total = amount * others.length;
+  if (p.money >= total) {
+    p.money -= total;
+    others.forEach(x => x.money += amount);
+    addLog(`💸 ${p.name} trả $${amount} mỗi người.`);
+    playSound("money");
+    renderPlayers();
+    return true;
+  }
+  state.debt = { debtorId: p.id, creditorType: "players_pool", creditorId: null, amount: total, reason: `Trả $${amount} mỗi người` };
+  state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+  state.phase = "debt";
+  addLog(`⚠️ ${p.name} không đủ tiền trả $${amount} mỗi người. Ghi nợ tập thể.`);
+  commit();
+  return false;
+}
+
+// ============================================================
+// 12. CARD ACTIONS
+// ============================================================
+function hostDrawCard(p, deckType) {
+  const deck = deckType === "chance" ? state.chanceDeck : state.chestDeck;
+  const card = deck.shift(); deck.push(card);
+  state.pendingPrompt = { type: "card", deckType, cardId: card.id, playerId: p.id };
+  state.phase = "action";
+  commit();
+}
+
+async function hostApplyCard(p) {
+  const pp = state.pendingPrompt;
+  if (!pp || pp.type !== "card") return;
+  const deck = pp.deckType === "chance" ? CHANCE_CARDS : CHEST_CARDS;
+  const card = deck.find(c => c.id === pp.cardId);
+  state.pendingPrompt = null;
+  closeModal();
+  if (!card) { state.phase = "end"; commit(); return; }
+  commit();
+  await hostExecuteCardAction(p, card.action);
+}
+
+async function hostExecuteCardAction(p, action) {
+  if (action.type === "money") {
+    if (action.amount >= 0) {
+      p.money += action.amount;
+      addLog(`💵 ${p.name} nhận $${action.amount}.`);
+      playSound("money");
+      renderPlayers();
+      state.phase = "end"; commit();
+    } else {
+      const paid = hostPayMoney(p, -action.amount, "bank", null, "Thẻ phạt");
+      if (paid) { state.phase = "end"; commit(); }
+    }
+  } else if (action.type === "payEach") {
+    const paid = hostPayEach(p, action.amount);
+    if (paid) { state.phase = "end"; commit(); }
+  } else if (action.type === "collectEach") {
+    const others = state.players.filter(x => x.id !== p.id && !x.bankrupt);
+    others.forEach(x => { x.money -= action.amount; p.money += action.amount; });
+    addLog(`💰 ${p.name} thu $${action.amount} từ mỗi người.`);
+    playSound("money");
+    renderPlayers();
+    state.phase = "end"; commit();
+  } else if (action.type === "moveBack") {
+    local.animating = true;
+    state.phase = "moving";
+    local.remoteAnim = { type: "moving", id: p.id };
+    updateControls();
+    const target = (p.pos - action.steps + 40) % 40;
+    addLog(`↩️ ${p.name} đi lùi ${action.steps} bước.`);
+    await hostAnimateTo(p, target, false, false);
+    local.animating = false;
+    local.remoteAnim = null;
+    state.phase = "landing";
+    await handleLanding(p, false);
+  } else if (action.type === "moveTo") {
+    local.animating = true;
+    state.phase = "moving";
+    local.remoteAnim = { type: "moving", id: p.id };
+    updateControls();
+    addLog(`➡️ ${p.name} đến ô ${getCellDisplayName(BOARD[action.idx])}.`);
+    await hostAnimateTo(p, action.idx, true, true);
+    local.animating = false;
+    local.remoteAnim = null;
+    state.phase = "landing";
+    await handleLanding(p, false);
+  } else if (action.type === "goJail") {
+    await hostGoToJail(p);
+  } else if (action.type === "getOutFree") {
+    p.getOutFree++;
+    addLog(`🎫 ${p.name} nhận thẻ Ra Tù.`);
+    renderPlayers();
+    state.phase = "end"; commit();
+  } else if (action.type === "repair") {
+    let total = 0;
+    Object.entries(state.ownership).forEach(([pid, data]) => {
+      if (data.owner === p.id) {
+        if (data.houses === 5) total += action.hotel;
+        else total += data.houses * action.house;
+      }
+    });
+    if (total > 0) {
+      const paid = hostPayMoney(p, total, "bank", null, "Sửa chữa");
+      if (paid) { state.phase = "end"; commit(); }
+    } else {
+      addLog(`🔧 ${p.name} không có nhà để sửa.`);
+      state.phase = "end"; commit();
+    }
+  } else if (action.type === "nearestStation" || action.type === "nearestUtility") {
+    const targetType = action.type === "nearestStation" ? "station" : "utility";
+    const target = findNextPos(p.pos, c => c.type === "prop" && PROPERTIES[c.propId].type === targetType);
+    local.animating = true;
+    state.phase = "moving";
+    local.remoteAnim = { type: "moving", id: p.id };
+    updateControls();
+    await hostAnimateTo(p, target, true, true);
+    local.animating = false;
+    local.remoteAnim = null;
+    state.phase = "landing";
+    await handleLanding(p, !!action.doubleRent);
+  }
+}
+
+function findNextPos(from, pred) {
+  let pos = (from + 1) % 40;
+  for (let i = 0; i < 40; i++) {
+    if (pred(BOARD[pos])) return pos;
+    pos = (pos + 1) % 40;
+  }
+  return from;
+}
+
+async function hostGoToJail(p) {
+  local.animating = true;
+  updateControls();
+  playSound("jail");
+  p.pos = 10;
+  p.inJail = true;
+  addLog(`🚔 ${p.name} vào tù!`);
+  updateTokens();
+  renderPlayers();
+  await sleep(300);
+  local.animating = false;
+  state.phase = "end";
+  commit();
+}
+
+// ============================================================
+// 13. PROPERTY ACTIONS
+// ============================================================
+function hostBuyProp(p, propId) {
+  const prop = PROPERTIES[propId];
+  if (p.money < prop.price) { state.pendingPrompt = null; closeModal(); state.phase = "end"; commit(); return; }
+  p.money -= prop.price;
+  state.ownership[propId] = { owner: p.id, houses: 0, mortgaged: false };
+  addLog(`✅ ${p.name} mua ${prop.name} giá $${prop.price}.`);
+  playSound("buy");
+  state.pendingPrompt = null;
+  closeModal();
+  state.phase = "end";
+  commit();
+}
+
+function hostSkipBuy(p) {
+  addLog(`⏭️ ${p.name} bỏ qua cơ hội mua.`);
+  state.pendingPrompt = null;
+  closeModal();
+  state.phase = "end";
+  commit();
+}
+
+function hostBuild(p, propId) {
+  const prop = PROPERTIES[propId];
+  const own = state.ownership[propId];
+  if (!own || own.owner !== p.id) return;
+  if (own.mortgaged || own.houses >= 5 || p.money < prop.houseCost) return;
+  p.money -= prop.houseCost;
+  own.houses++;
+  addLog(`🏗️ ${p.name} nâng cấp ${prop.name} → ${own.houses === 5 ? "Khách sạn 🏨" : own.houses + " nhà 🏠"}.`);
+  playSound("buy");
+  state.pendingPrompt = null;
+  closeModal();
+  state.phase = "end";
+  commit();
+}
+
+function hostSkipBuild(p) {
+  state.pendingPrompt = null;
+  closeModal();
+  state.phase = "end";
+  commit();
+}
+
+function hostMortgage(p, propId) {
+  const prop = PROPERTIES[propId];
+  const own = state.ownership[propId];
+  if (!own || own.owner !== p.id || own.mortgaged || own.houses > 0) return;
+  own.mortgaged = true;
+  p.money += prop.mortgage;
+  addLog(`🏦 ${p.name} cầm cố ${prop.name} (+$${prop.mortgage}).`);
+  playSound("money");
+  renderPlayers();
+  updateOwnershipVisuals();
+  if (state.debt && state.debt.debtorId === p.id) {
+    if (p.money >= state.debt.amount) { hostResolveDebt(p); return; }
+    state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+  } else if (state.pendingPrompt?.type === "assets") {
+    state.pendingPrompt = { type: "assets", playerId: p.id };
+  }
+  commit();
+}
+
+function hostUnmortgage(p, propId) {
+  const prop = PROPERTIES[propId];
+  const own = state.ownership[propId];
+  const cost = Math.ceil(prop.mortgage * 1.2);
+  if (!own || own.owner !== p.id || !own.mortgaged || p.money < cost) return;
+  own.mortgaged = false;
+  p.money -= cost;
+  addLog(`🏦 ${p.name} chuộc lại ${prop.name} (-$${cost}).`);
+  playSound("buy");
+  renderPlayers();
+  updateOwnershipVisuals();
+  if (state.debt && state.debt.debtorId === p.id) {
+    if (p.money >= state.debt.amount) { hostResolveDebt(p); return; }
+    state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+  } else if (state.pendingPrompt?.type === "assets") {
+    state.pendingPrompt = { type: "assets", playerId: p.id };
+  }
+  commit();
+}
+
+function hostSellHouse(p, propId) {
+  const prop = PROPERTIES[propId];
+  const own = state.ownership[propId];
+  if (!own || own.owner !== p.id || own.houses <= 0) return;
+  const sv = Math.floor(prop.houseCost / 2);
+  own.houses--;
+  p.money += sv;
+  addLog(`🔨 ${p.name} bán 1 nhà tại ${prop.name} (+$${sv}).`);
+  playSound("money");
+  renderPlayers();
+  updateOwnershipVisuals();
+  if (state.debt && state.debt.debtorId === p.id) {
+    if (p.money >= state.debt.amount) { hostResolveDebt(p); return; }
+    state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+  } else if (state.pendingPrompt?.type === "assets") {
+    state.pendingPrompt = { type: "assets", playerId: p.id };
+  }
+  commit();
+}
+
+function hostResolveDebt(debtor) {
+  const d = state.debt;
+  if (!d || debtor.money < d.amount) return;
+  debtor.money -= d.amount;
+  if (d.creditorType === "player" && d.creditorId != null) {
+    state.players[d.creditorId].money += d.amount;
+    addLog(`✅ ${debtor.name} trả nợ $${d.amount} cho ${state.players[d.creditorId].name}.`);
+  } else if (d.creditorType === "players_pool") {
+    const others = state.players.filter(x => x.id !== debtor.id && !x.bankrupt);
+    const share = Math.floor(d.amount / Math.max(1, others.length));
+    others.forEach(x => x.money += share);
+    addLog(`✅ ${debtor.name} trả nợ $${d.amount} cho người chơi khác.`);
+  } else {
+    addLog(`✅ ${debtor.name} trả nợ $${d.amount} cho Ngân hàng.`);
+  }
+  playSound("money");
+  state.debt = null;
+  state.pendingPrompt = null;
+  closeModal();
+  renderPlayers();
+  state.phase = "end";
+  commit();
+}
+
+function hostBankrupt(debtor) {
+  const d = state.debt;
+  if (d && d.creditorType === "player" && d.creditorId != null) {
+    const creditor = state.players[d.creditorId];
+    creditor.money += Math.max(0, debtor.money);
+    Object.entries(state.ownership).forEach(([pid, own]) => {
+      if (own.owner === debtor.id) { own.owner = creditor.id; own.mortgaged = true; own.houses = 0; }
+    });
+    addLog(`💀 ${debtor.name} phá sản! Tài sản về ${creditor.name}.`);
+  } else {
+    Object.keys(state.ownership).forEach(pid => {
+      if (state.ownership[pid].owner === debtor.id) delete state.ownership[pid];
+    });
+    addLog(`💀 ${debtor.name} phá sản! Tài sản về ngân hàng.`);
+  }
+  debtor.money = 0;
+  debtor.bankrupt = true;
+  if (state.pendingPrompt && state.pendingPrompt.playerId === debtor.id) state.pendingPrompt = null;
+  if (state.debt && state.debt.debtorId === debtor.id) state.debt = null;
+  closeModal();
+  playSound("lose");
+  renderPlayers();
+  updateOwnershipVisuals();
+  updateTokens();
+  const w = getWinnerId();
+  if (w !== -1) { commit(); showGameOver(w); return; }
+  if (debtor.id === state.currentPlayer) hostEndTurn();
+  else commit();
+}
+
+function hostSurrender(p) {
+  Object.keys(state.ownership).forEach(pid => {
+    if (state.ownership[pid].owner === p.id) delete state.ownership[pid];
+  });
+  p.money = 0;
+  p.bankrupt = true;
+  p.disconnectedAt = null;
+  addLog(`🏳️ ${p.name} đã đầu hàng!`);
+  playSound("lose");
+  if (state.pendingPrompt && state.pendingPrompt.playerId === p.id) state.pendingPrompt = null;
+  if (state.debt && state.debt.debtorId === p.id) state.debt = null;
+  closeModal();
+  renderPlayers();
+  updateOwnershipVisuals();
+  updateTokens();
+  const w = getWinnerId();
+  if (w !== -1) { commit(); showGameOver(w); return; }
+  if (p.id === state.currentPlayer) hostEndTurn();
+  else commit();
+}
+
+function getWinnerId() {
+  const active = state.players.filter(p => !p.bankrupt);
+  if (active.length > 1) return -1;
+  if (active.length === 1) return active[0].id;
+  return -2;
+}
+
+function showGameOver(winnerId) {
+  if (local.gameOver) return;
+  local.gameOver = true;
+  let title, text;
+  if (winnerId === -2 || winnerId == null) { title = "💀 TẤT CẢ PHÁ SẢN"; text = "Không còn ai trụ lại!"; }
+  else {
+    const w = state.players[winnerId];
+    title = "🏆 KẾT THÚC";
+    text = `${w ? w.name : "?"} đã chiến thắng!`;
+  }
+  const myWin = winnerId === local.myPlayerId;
+  playSound(myWin ? "win" : "lose");
+  showModal(title, `<p style="font-size:1.1rem;text-align:center;"><strong>${text}</strong></p>`, [
+    { text: "Về Menu", cls: "btn-primary", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
+  ], "menu");
+  updateControls();
+}
+
+function hostEndTurn() {
+  if (local.gameOver) return;
+  if (getWinnerId() !== -1) return;
+  let next = (state.currentPlayer + 1) % state.players.length;
+  let safety = 0;
+  while (state.players[next].bankrupt && safety < state.players.length) {
+    next = (next + 1) % state.players.length;
+    safety++;
+  }
+  state.currentPlayer = next;
+  state.phase = "roll";
+  state.diceRolled = false;
+  state.pendingPrompt = null;
+  state.debt = null;
+  state.targetPos = null;
+  closeModal();
+  commit();
+}
+
+function hostJailPay(p) {
+  if (p.money < 50) return;
+  p.money -= 50;
+  p.inJail = false;
+  addLog(`🔓 ${p.name} nộp $50 để ra tù.`);
+  commit();
+}
+
+function hostJailCard(p) {
+  if (p.getOutFree <= 0) return;
+  p.getOutFree--;
+  p.inJail = false;
+  addLog(`🎫 ${p.name} dùng thẻ Ra Tù.`);
+  commit();
+}
+
+function getRentValue(propId, diceTotal = 7, doubleRent = false) {
+  const prop = PROPERTIES[propId];
+  const own = state.ownership[propId];
+  if (!own || own.mortgaged) return 0;
+  let rent = 0;
+  if (prop.type === "street") {
+    rent = prop.rents[own.houses];
+    if (own.houses === 0) {
+      const gp = Object.values(PROPERTIES).filter(p => p.group === prop.group);
+      const owned = gp.filter(p => state.ownership[p.id]?.owner === own.owner && !state.ownership[p.id]?.mortgaged).length;
+      if (owned === prop.groupSize) rent *= 2;
+    }
+  } else if (prop.type === "station") {
+    const st = Object.values(PROPERTIES).filter(p => p.type === "station");
+    const count = st.filter(p => state.ownership[p.id]?.owner === own.owner && !state.ownership[p.id]?.mortgaged).length;
+    rent = [0, 25, 50, 100, 200][count] || 25;
+  } else {
+    const ut = Object.values(PROPERTIES).filter(p => p.type === "utility");
+    const count = ut.filter(p => state.ownership[p.id]?.owner === own.owner && !state.ownership[p.id]?.mortgaged).length;
+    rent = (count >= 2 ? 10 : 4) * diceTotal;
+  }
+  if (doubleRent) rent *= 2;
+  return rent;
+}
+
+// ============================================================
+// 14. MODAL
+// ============================================================
+function showModal(title, html, buttons = [], kind = "generic") {
+  document.getElementById("modal-title").textContent = title;
+  document.getElementById("modal-text").innerHTML = html;
+  const act = document.getElementById("modal-actions");
+  act.innerHTML = "";
+  buttons.forEach(b => {
+    const btn = document.createElement("button");
+    btn.className = `btn ${b.cls || "btn-info"}`;
+    btn.textContent = b.text;
+    if (b.disabled) btn.disabled = true;
+    btn.onclick = b.onClick;
+    act.appendChild(btn);
+  });
+  local.modalKind = kind;
+  document.getElementById("modal-overlay").classList.add("show");
+}
+
+function closeModal() {
+  document.getElementById("modal-overlay").classList.remove("show");
+  local.modalKind = null;
+}
+
+function showPropertyInfo(idx) {
+  if (state.pendingPrompt) return;
+  const cell = BOARD[idx];
+  if (cell.type !== "prop") return;
+  const p = PROPERTIES[cell.propId];
+  const own = state.ownership[cell.propId];
+  let info = `<p>Giá mua: $${p.price} | Cầm cố: $${p.mortgage}</p>`;
+  if (p.type === "street") {
+    info += `<p>Thuê: $${p.rents[0]} / ${p.rents[1]} / ${p.rents[2]} / ${p.rents[3]} / ${p.rents[4]} / KS: $${p.rents[5]}</p>
+             <p>Xây nhà: $${p.houseCost} | Khách sạn: $${p.hotelCost}</p>`;
+  } else if (p.type === "station") {
+    info += `<p>Thuê: 1 bến $25 | 2 $50 | 3 $100 | 4 $200</p>`;
+  } else {
+    info += `<p>Thuê: 1 công ty = 4x, 2 công ty = 10x xúc xắc</p>`;
+  }
+  info += `<p><strong>${own ? `Chủ: ${state.players[own.owner].name} (${own.houses === 5 ? "KS" : own.houses + " nhà"}${own.mortgaged ? ", cầm cố" : ""})` : "Chưa có chủ"}</strong></p>`;
+  showModal(p.name, info, [{ text: "Đóng", cls: "btn-info", onClick: closeModal }], "info");
+}
+
+// ============================================================
+// 15. NETWORK (PEERJS) - FIXED VERSION
+// ============================================================
+const PEER_CONFIG = {
+  debug: 0,
+  config: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun2.l.google.com:19302" },
+      { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+    ],
+    iceCandidatePoolSize: 4
+  }
+};
+
+function genRoomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
+}
+
+function serializeState() {
+  return {
+    started: state.started,
+    players: state.players.map(p => ({
+      id: p.id, name: p.name, color: p.color, money: p.money, pos: p.pos,
+      inJail: p.inJail, jailTurns: p.jailTurns, getOutFree: p.getOutFree,
+      bankrupt: p.bankrupt, disconnectedAt: p.disconnectedAt || null
+    })),
+    currentPlayer: state.currentPlayer,
+    dice: state.dice,
+    diceRolled: state.diceRolled,
+    phase: state.phase,
+    ownership: state.ownership,
+    log: state.log.slice(0, 10),
+    debt: state.debt,
+    pendingPrompt: state.pendingPrompt,
+    targetPos: state.targetPos
+  };
+}
+
+function deserializeState(s) {
+  const st = defaultState();
+  st.started = !!s.started;
+  st.players = (s.players || []).map(p => ({ ...p, disconnectedAt: p.disconnectedAt || null }));
+  st.currentPlayer = s.currentPlayer || 0;
+  st.dice = s.dice || [1, 1];
+  st.diceRolled = !!s.diceRolled;
+  st.phase = s.phase || "roll";
+  st.ownership = s.ownership || {};
+  st.log = s.log || [];
+  st.debt = s.debt || null;
+  st.pendingPrompt = s.pendingPrompt || null;
+  st.targetPos = s.targetPos || null;
+  return st;
+}
+
+function netSend(msg) {
+  if (!local.online || !local.isHost) return;
+  local.connections.forEach(c => {
+    try { if (c.conn && c.conn.open) c.conn.send(msg); } catch (e) {}
+  });
+}
+
+function broadcastState() {
+  netSend({ type: "state", state: serializeState() });
+}
+
+function broadcastAnim(anim) {
+  netSend({ type: "anim", anim });
+}
+
+function broadcastMoveStep(id, pos) {
+  netSend({ type: "moveStep", id, pos });
+}
+
+function broadcastMoney(id, money) {
+  netSend({ type: "money", id, money });
+}
+
+function receiveState(msg) {
+  state = deserializeState(msg.state);
+  local.animating = false;
+  local.remoteAnim = null;
+  renderAll();
+
+  if (local.modalKind === "info" && state.currentPlayer === local.myPlayerId) closeModal();
+
+  const active = state.players.filter(p => !p.bankrupt);
+  if (active.length <= 1 && !local.gameOver) {
+    const w = active.length === 1 ? active[0].id : -2;
+    showGameOver(w);
+  }
+}
+
+function receiveAnim(anim) {
+  if (anim.kind === "diceStart") {
+    playSound("dice");
+    local.remoteAnim = { type: "rolling", id: state.currentPlayer };
+    const d1 = document.getElementById("die1"), d2 = document.getElementById("die2");
+    if (d1) d1.classList.add("rolling");
+    if (d2) d2.classList.add("rolling");
+    for (let i = 0; i < 14; i++) {
+      setTimeout(() => {
+        if (d1) d1.textContent = Math.floor(Math.random() * 6) + 1;
+        if (d2) d2.textContent = Math.floor(Math.random() * 6) + 1;
+      }, i * 55);
+    }
+    updateControls();
+  } else if (anim.kind === "diceResult") {
+    const d1 = document.getElementById("die1"), d2 = document.getElementById("die2");
+    if (d1) { d1.classList.remove("rolling"); d1.textContent = anim.d1; }
+    if (d2) { d2.classList.remove("rolling"); d2.textContent = anim.d2; }
+    playSound("diceResult");
+    local.remoteAnim = null;
+    updateControls();
+  }
+}
+
+function handleMoveStep(msg) {
+  const p = state.players[msg.id];
+  if (!p) return;
+  p.pos = msg.pos;
+  local.remoteAnim = { type: "moving", id: p.id };
+  updateTokens();
+  playSound("move");
+  updateControls();
+}
+
+function handleMoneyMsg(msg) {
+  const p = state.players[msg.id];
+  if (!p) return;
+  p.money = msg.money;
+  renderPlayers();
+  playSound("money");
+}
+
+// ---------- CREATE ROOM (FIXED) ----------
+function createRoom(hostName) {
+  if (typeof Peer === "undefined") { alert("Không tải được PeerJS. Cần internet."); return; }
+  if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
+
+  const code = genRoomCode();
+  local.roomCode = code;
+  local.isHost = true;
+  local.online = true;
+  local.disconnected = false;
+  local.gameOver = false;
+  local.modalKind = null;
+  local.animating = false;
+  local.remoteAnim = null;
+  local.connections = [];
+  local.currentJoinCode = null;
+  local.myPeerId = "ctp-" + code;
+
+  showModal("🏠 Đang tạo phòng...", "<p>Vui lòng chờ...</p>", [], "menu");
+
+  const peer = new Peer(local.myPeerId, PEER_CONFIG);
+  local.peer = peer;
+
+  let peerOpened = false;
+  const openTimer = setTimeout(() => {
+    if (!peerOpened) {
+      showModal("⏱️ Quá Thời Gian",
+        `<p>Không thể kết nối đến máy chủ PeerJS.</p>
+         <p>Kiểm tra kết nối internet và thử lại.</p>`,
+        [
+          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); createRoom(hostName); } },
+          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
+        ], "reconnect");
+    }
+  }, 12000);
+
+  peer.on("open", () => {
+    peerOpened = true;
+    clearTimeout(openTimer);
+    console.log("[Host] Peer opened with ID:", local.myPeerId);
+    local.myPlayerId = 0;
+    state = defaultState();
+    state.players.push({
+      id: 0, name: hostName, color: PLAYER_COLORS[0], money: 200, pos: 0,
+      inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false, disconnectedAt: null
+    });
+    renderBoard();
+    renderAll();
+    updateOnlineInfo();
+    showWaitingModal();
+  });
+
+  peer.on("connection", conn => {
+    console.log("[Host] Incoming connection from:", conn.peer);
+    conn._pendingWelcome = null;
+
+    conn.on("open", () => {
+      console.log("[Host] Connection opened:", conn.peer);
+      if (conn._pendingWelcome) {
+        try {
+          conn.send(conn._pendingWelcome);
+          console.log("[Host] Sent buffered welcome to", conn.peer);
+        } catch (e) {
+          console.error("[Host] Failed to send buffered welcome:", e);
+        }
+        conn._pendingWelcome = null;
+      }
+    });
+
+    conn.on("data", data => handleHostData(conn, data));
+
+    conn.on("error", err => {
+      console.error("[Host] Connection error:", err);
+    });
+
+    conn.on("close", () => {
+      console.log("[Host] Connection closed:", conn.peer);
+      const idx = local.connections.findIndex(c => c.conn === conn);
+      if (idx >= 0) {
+        const c = local.connections[idx];
+        local.connections.splice(idx, 1);
+        const player = state.players[c.playerId];
+        if (player && !player.bankrupt) {
+          player.disconnectedAt = Date.now();
+          addLog(`⚠️ ${player.name} mất kết nối. Đợi kết nối lại (tối đa 5 phút)...`);
+          renderPlayers();
+          updateControls();
+          broadcastState();
+        }
+      }
+    });
+  });
+
+  peer.on("error", err => {
+    console.error("[Host] Peer error:", err);
+    clearTimeout(openTimer);
+    if (err.type === "unavailable-id") {
+      showModal("❌ Mã Phòng Trùng",
+        `<p>Mã phòng bị trùng. Vui lòng thử tạo lại.</p>`,
+        [
+          { text: "🔄 Tạo Lại", cls: "btn-primary", onClick: () => { closeModal(); createRoom(hostName); } },
+          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
+        ], "reconnect");
+    } else {
+      showModal("❌ Lỗi Kết Nối",
+        `<p>Lỗi: <strong>${err.type}</strong></p>`,
+        [
+          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); createRoom(hostName); } },
+          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
+        ], "reconnect");
+    }
+    local.online = false;
+    local.isHost = true;
+  });
+}
+
+function handleHostData(conn, data) {
+  if (data.type === "reconnect") {
+    const player = state.players.find(p => p.reconnectToken === data.token && !p.bankrupt);
+    if (!player) {
+      try { conn.send({ type: "reject", reason: "Phiên đã hết hạn hoặc đã bị loại." }); } catch (e) {}
+      try { conn.close(); } catch (e) {}
+      return;
+    }
+    const oldIdx = local.connections.findIndex(c => c.playerId === player.id);
+    if (oldIdx >= 0) local.connections.splice(oldIdx, 1);
+    local.connections.push({ conn, playerId: player.id, peerId: data.peerId });
+    player.disconnectedAt = null;
+    const welcomeMsg = { type: "welcome", playerId: player.id, state: serializeState(), token: data.token };
+    if (conn.open) {
+      try { conn.send(welcomeMsg); } catch (e) { conn._pendingWelcome = welcomeMsg; }
+    } else {
+      conn._pendingWelcome = welcomeMsg;
+    }
+    addLog(`✅ ${player.name} đã kết nối lại!`);
+    broadcastState();
+    renderPlayers();
+    updateControls();
+    return;
+  }
+
+  if (data.type === "join") {
+    if (state.started) {
+      try { conn.send({ type: "reject", reason: "Ván đã bắt đầu." }); } catch (e) {}
+      try { conn.close(); } catch (e) {}
+      return;
+    }
+    if (state.players.length >= 4) {
+      try { conn.send({ type: "reject", reason: "Phòng đã đủ người (tối đa 4)." }); } catch (e) {}
+      try { conn.close(); } catch (e) {}
+      return;
+    }
+    const newId = state.players.length;
+    const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const newPlayer = {
+      id: newId, name: data.name || `Người ${newId + 1}`,
+      color: PLAYER_COLORS[newId], money: 200, pos: 0,
+      inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false,
+      disconnectedAt: null, reconnectToken: token
+    };
+    state.players.push(newPlayer);
+    local.connections.push({ conn, playerId: newId, peerId: data.peerId });
+
+    const welcomeMsg = { type: "welcome", playerId: newId, state: serializeState(), token };
+    if (conn.open) {
+      try {
+        conn.send(welcomeMsg);
+        console.log("[Host] Sent welcome to", newPlayer.name, "via open conn");
+      } catch (e) {
+        console.error("[Host] Failed to send welcome, buffering:", e);
+        conn._pendingWelcome = welcomeMsg;
+      }
+    } else {
+      console.log("[Host] Connection not open yet, buffering welcome for", newPlayer.name);
+      conn._pendingWelcome = welcomeMsg;
+    }
+
+    addLog(`✅ ${newPlayer.name} đã vào phòng.`);
+    broadcastState();
+    renderPlayers();
+    updateControls();
+    if (!state.started) showWaitingModal();
+    return;
+  }
+
+  if (data.type === "action") {
+    const c = local.connections.find(c => c.conn === conn);
+    if (!c) return;
+
+    if (data.kind === "surrender") {
+      const p = state.players[c.playerId];
+      if (p && !p.bankrupt && !local.gameOver) hostSurrender(p);
+      return;
+    }
+    if (c.playerId !== state.currentPlayer) {
+      try { conn.send({ type: "error", msg: "Không phải lượt của bạn." }); } catch (e) {}
+      return;
+    }
+    runAction(data.kind, data.data || {});
+  }
+}
+
+// ---------- JOIN ROOM (FIXED) ----------
+function joinRoom(code, myName, isReconnect = false) {
+  if (typeof Peer === "undefined") { alert("Không tải được PeerJS. Cần internet."); return; }
+  if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
+
+  code = (code || "").toUpperCase().trim();
+  local.isHost = false;
+  local.online = true;
+  local.disconnected = true;
+  local.gameOver = false;
+  local.animating = false;
+  local.remoteAnim = null;
+  local.modalKind = null;
+  local.currentJoinCode = code;
+  local.currentJoinName = myName;
+  local.isReconnectAttempt = isReconnect;
+  local.connections = [];
+  local.hostConn = null;
+
+  const attemptMsg = isReconnect
+    ? `<p>Đang kết nối lại phòng <strong>#${code}</strong>...</p>`
+    : `<p>Đang vào phòng <strong>#${code}</strong>...</p>`;
+  showModal("🔗 Đang kết nối...", attemptMsg, [], "menu");
+
+  const peer = new Peer(undefined, PEER_CONFIG);
+  local.peer = peer;
+
+  let peerOpened = false;
+  let connectAttempts = 0;
+  const MAX_ATTEMPTS = 3;
+  let connTimer = null;
+  let retryScheduled = false;
+
+  const openTimer = setTimeout(() => {
+    if (!peerOpened && local.online && !local.isHost) {
+      showModal("⏱️ Quá Thời Gian",
+        `<p>Không thể kết nối đến máy chủ PeerJS.</p>
+         <p>Kiểm tra kết nối internet và thử lại.</p>`,
+        [
+          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, isReconnect); } },
+          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
+        ], "reconnect");
+    }
+  }, 12000);
+
+  function showConnectError(errType) {
+    if (isReconnect) {
+      showModal("🔌 Không Kết Nối Được",
+        `<p>Không thể kết nối lại phòng <strong>#${code}</strong>.</p>
+         <p>Host có thể đã đóng phòng hoặc mạng gặp sự cố.</p>
+         <p style="font-size:0.8rem;color:#888;">Lỗi: ${errType || "timeout"}</p>`,
+        [
+          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, true); } },
+          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
+        ], "reconnect");
+    } else {
+      showModal("❌ Không Kết Nối Được",
+        `<p>Không thể kết nối đến phòng <strong>#${code}</strong>.</p>
+         <p style="font-size:0.85rem;background:#fff3cd;padding:6px;border-radius:4px;">
+           💡 Kiểm tra: Host đã tạo phòng chưa? Mã phòng có đúng không? Mạng có ổn định không?</p>
+         <p style="font-size:0.8rem;color:#888;">Lỗi: ${errType || "timeout"}</p>`,
+        [
+          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, false); } },
+          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
+        ], "reconnect");
+    }
+  }
+
+  function scheduleRetry(peerId) {
+    if (retryScheduled) return;
+    if (connectAttempts >= MAX_ATTEMPTS) {
+      showConnectError("peer-unavailable");
+      return;
+    }
+    retryScheduled = true;
+    if (connTimer) { clearTimeout(connTimer); connTimer = null; }
+    console.log(`[Client] Scheduling retry ${connectAttempts + 1}/${MAX_ATTEMPTS}...`);
+    setTimeout(() => {
+      retryScheduled = false;
+      if (local.online && !local.isHost && local.peer === peer) {
+        attemptConnect(peerId);
+      }
+    }, 1500);
+  }
+
+  function attemptConnect(peerId) {
+    if (!local.online || local.isHost || local.peer !== peer) return;
+    connectAttempts++;
+    const targetId = "ctp-" + code;
+    console.log(`[Client] Attempt ${connectAttempts}/${MAX_ATTEMPTS} → connecting to ${targetId}`);
+
+    if (connTimer) clearTimeout(connTimer);
+    let connOpened = false;
+
+    const conn = peer.connect(targetId, { reliable: true });
+    local.hostConn = conn;
+
+    connTimer = setTimeout(() => {
+      if (!connOpened && local.online && !local.isHost) {
+        console.log(`[Client] Connection timeout on attempt ${connectAttempts}`);
+        try { conn.close(); } catch (e) {}
+        scheduleRetry(peerId);
+      }
+    }, 8000);
+
+    conn.on("open", () => {
+      connOpened = true;
+      clearTimeout(connTimer);
+      console.log("[Client] Connection opened to host");
+      if (isReconnect) {
+        const token = localStorage.getItem(SESSION_PREFIX + code);
+        conn.send({ type: "reconnect", token, peerId, name: myName });
+      } else {
+        conn.send({ type: "join", name: myName, peerId });
+      }
+    });
+
+    conn.on("data", data => handleClientData(data));
+
+    conn.on("error", err => {
+      console.error("[Client] Connection error:", err);
+      clearTimeout(connTimer);
+      if (!connOpened && local.online && !local.isHost) {
+        scheduleRetry(peerId);
+      }
+    });
+
+    conn.on("close", () => {
+      clearTimeout(connTimer);
+      if (local.online && !local.isHost && !local.disconnected) {
+        local.disconnected = true;
+        local.animating = false;
+        local.remoteAnim = null;
+        updateControls();
+        const token = localStorage.getItem(SESSION_PREFIX + code);
+        if (token) {
+          showModal("🔌 Mất Kết Nối",
+            `<p>Bạn đã mất kết nối với chủ phòng.</p>
+             <p>Thử kết nối lại phòng <strong>#${code}</strong>?</p>`,
+            [
+              { text: "🔄 Kết Nối Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, true); } },
+              { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
+            ], "reconnect");
+        } else {
+          alert("Mất kết nối với chủ phòng!");
+          showMainMenu({ clearSession: true, clearSave: false });
+        }
+      }
+    });
+  }
+
+  peer.on("open", id => {
+    peerOpened = true;
+    clearTimeout(openTimer);
+    local.myPeerId = id;
+    console.log("[Client] Peer opened:", id);
+    attemptConnect(id);
+  });
+
+  peer.on("error", err => {
+    console.error("[Client] Peer error:", err);
+
+    if (err.type === "peer-unavailable") {
+      console.log(`[Client] Host peer unavailable. Attempts: ${connectAttempts}/${MAX_ATTEMPTS}`);
+      if (local.online && !local.isHost && local.peer === peer) {
+        scheduleRetry(local.myPeerId);
+      }
+      return;
+    }
+
+    clearTimeout(openTimer);
+    if (connTimer) clearTimeout(connTimer);
+
+    if (local.peer === peer && local.online && !local.isHost) {
+      showConnectError(err.type);
+    }
+  });
+}
+
+function handleClientData(data) {
+  if (data.type === "welcome") {
+    local.myPlayerId = data.playerId;
+    local.online = true;
+    local.isHost = false;
+    local.disconnected = false;
+    local.isReconnectAttempt = false;
+    local.animating = false;
+    local.remoteAnim = null;
+    state = deserializeState(data.state);
+    closeModal();
+    renderBoard();
+    renderAll();
+    updateOnlineInfo();
+
+    if (data.token && local.currentJoinCode) {
+      localStorage.setItem(SESSION_PREFIX + local.currentJoinCode.toUpperCase(), data.token);
+      localStorage.setItem(LAST_ROOM_KEY, JSON.stringify({ code: local.currentJoinCode, name: local.currentJoinName }));
+    }
+
+    const active = state.players.filter(p => !p.bankrupt);
+    if (active.length <= 1 && state.started && !local.gameOver) {
+      showGameOver(active.length === 1 ? active[0].id : -2);
+    }
+    return;
+  }
+  if (data.type === "state") {
+    receiveState(data);
+  } else if (data.type === "anim") {
+    receiveAnim(data.anim);
+  } else if (data.type === "moveStep") {
+    handleMoveStep(data);
+  } else if (data.type === "money") {
+    handleMoneyMsg(data);
+  } else if (data.type === "reject") {
+    if (local.currentJoinCode) localStorage.removeItem(SESSION_PREFIX + local.currentJoinCode.toUpperCase());
+    localStorage.removeItem(LAST_ROOM_KEY);
+    showModal("❌ Bị Từ Chối",
+      `<p><strong>${data.reason}</strong></p>`,
+      [
+        { text: "Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(local.currentJoinCode, local.currentJoinName, false); } },
+        { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); local.disconnected = false; showMainMenu({ clearSession: true, clearSave: false }); } }
+      ], "reconnect");
+  } else if (data.type === "error") {
+    addLog("⚠️ " + data.msg);
+  }
+}
+
+function updateOnlineInfo() {
+  const el = document.getElementById("online-info");
+  if (!el) return;
+  if (!local.online) { el.innerHTML = ""; return; }
+  if (local.isHost) el.innerHTML = `<span class="online-badge host">🏠 HOST · #${local.roomCode}</span>`;
+  else el.innerHTML = `<span class="online-badge client">👤 #${local.myPlayerId + 1}</span>`;
+}
+
+// ============================================================
+// 16. LOBBY
+// ============================================================
+function resetLocalForMenu() {
+  state = defaultState();
+  local.isHost = true;
+  local.myPlayerId = 0;
+  local.online = false;
+  local.roomCode = null;
+  local.connections = [];
+  local.hostConn = null;
+  local.disconnected = false;
+  local.gameOver = false;
+  local.animating = false;
+  local.remoteAnim = null;
+  local.modalKind = null;
+  local.currentJoinCode = null;
+  local.currentJoinName = null;
+  local.isReconnectAttempt = false;
+  if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
+  lastPromptSig = null;
+  lastPromptSoundKey = null;
+  document.getElementById("players-list").innerHTML = "";
+  document.getElementById("log-box").innerHTML = "";
+  document.getElementById("online-info").innerHTML = "";
+  document.getElementById("board").innerHTML = "";
+  const smb = document.getElementById("save-menu-btn");
+  if (smb) smb.style.display = "none";
+  updateControls();
+}
+
+function showMainMenu(opts = {}) {
+  const { clearSession = true, clearSave: doClearSave = false } = opts;
+  if (clearSession) clearAllSessions();
+  if (doClearSave) clearSave();
+  resetLocalForMenu();
+  const hasSave = !!localStorage.getItem(SAVE_KEY);
+  const buttons = [];
+  if (hasSave) {
+    buttons.push({ text: "▶️ Tiếp Tục Ván Đã Lưu", cls: "btn-warning", onClick: () => {
+      closeModal();
+      if (loadState()) resumeOffline();
+      else showMainMenu({ clearSession: false, clearSave: false });
+    }});
+  }
+  buttons.push({ text: "🎯 Chơi Offline", cls: "btn-primary", onClick: () => { closeModal(); showOfflineNameModal(); } });
+  buttons.push({ text: "🏠 Tạo Phòng Online", cls: "btn-purple", onClick: () => { closeModal(); showCreateRoomModal(); } });
+  buttons.push({ text: "🔗 Vào Phòng Online", cls: "btn-info", onClick: () => { closeModal(); showJoinRoomModal(); } });
+  showModal("🎮 CỜ TỶ PHÚ", `<p>Chọn chế độ chơi:</p>`, buttons, "menu");
+}
+
+function showMainMenuWithSave() {
+  saveState();
+  resetLocalForMenu();
+  showModal("🎮 CỜ TỶ PHÚ", `<p>Tiến trình đã được lưu.</p>`, [
+    { text: "▶️ Tiếp Tục Ván Đã Lưu", cls: "btn-warning", onClick: () => {
+      closeModal();
+      if (loadState()) resumeOffline();
+      else showMainMenu({ clearSession: true, clearSave: false });
+    }},
+    { text: "🎯 Chơi Offline Mới", cls: "btn-primary", onClick: () => { closeModal(); showOfflineNameModal(); } },
+    { text: "🏠 Tạo Phòng Online", cls: "btn-purple", onClick: () => { closeModal(); showCreateRoomModal(); } },
+    { text: "🔗 Vào Phòng Online", cls: "btn-info", onClick: () => { closeModal(); showJoinRoomModal(); } }
+  ], "menu");
+}
+
+function showOfflineNameModal() {
+  showModal("✏️ Chọn Số Người Chơi", "<p>Chơi offline trên cùng thiết bị:</p>", [
+    { text: "2 Người", cls: "btn-primary", onClick: () => { closeModal(); showNameModal(2); } },
+    { text: "3 Người", cls: "btn-info", onClick: () => { closeModal(); showNameModal(3); } },
+    { text: "4 Người", cls: "btn-warning", onClick: () => { closeModal(); showNameModal(4); } }
+  ], "menu");
+}
+
+function showNameModal(count) {
+  let html = '<div style="display:flex;flex-direction:column;gap:8px;">';
+  for (let i = 0; i < count; i++) {
+    html += `<label style="display:flex;align-items:center;gap:8px;">
+      <span style="width:22px;height:22px;border-radius:50%;background:${PLAYER_COLORS[i]};display:inline-block;flex-shrink:0;"></span>
+      <span style="min-width:70px;">Người ${i+1}:</span>
+      <input type="text" id="pname-${i}" value="${PLAYER_DEFAULTS[i]}" maxlength="20" style="flex:1;padding:5px 8px;border:1px solid #ccc;border-radius:4px;font-size:0.85rem;">
+    </label>`;
+  }
+  html += '</div>';
+  showModal("✏️ Đặt Tên Người Chơi", html, [
+    { text: "Bắt Đầu", cls: "btn-primary", onClick: () => {
+      const names = [];
+      for (let i = 0; i < count; i++) names.push((document.getElementById(`pname-${i}`)?.value || "").trim() || PLAYER_DEFAULTS[i]);
+      closeModal();
+      initGame(count, names);
+    }},
+    { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showOfflineNameModal(); } }
+  ], "menu");
+}
+
+function showCreateRoomModal() {
+  showModal("🏠 Tạo Phòng Online", `<p>Tên của bạn:</p>
+    <input type="text" id="host-name" value="Host" maxlength="20" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:0.95rem;margin-bottom:8px;">`,
+    [
+      { text: "Tạo Phòng", cls: "btn-primary", onClick: () => {
+        const name = (document.getElementById("host-name")?.value || "").trim() || "Host";
+        closeModal();
+        createRoom(name);
+      }},
+      { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
+    ], "menu");
+}
+
+function showWaitingModal() {
+  const code = local.roomCode;
+  const playerCount = state.players.length;
+  let html = `<p>Chia sẻ mã phòng cho bạn bè:</p>
+    <div class="room-code">${code}</div>
+    <p style="text-align:center;font-size:0.85rem;">Người chơi: <strong>${playerCount}</strong> / 4</p>
+    <p style="text-align:center;font-size:0.78rem;color:#666;">💡 Bạn bè nhập mã trên điện thoại của họ để vào phòng.</p>`;
+  const buttons = [];
+  if (playerCount >= 2) buttons.push({ text: "🚀 Bắt Đầu", cls: "btn-primary", onClick: () => { closeModal(); startOnlineGame(); } });
+  buttons.push({ text: "Đóng", cls: "btn-info", onClick: closeModal });
+  buttons.push({ text: "🚪 Huỷ Phòng", cls: "btn-danger", onClick: () => {
+    closeModal();
+    showMainMenu({ clearSession: true, clearSave: false });
+  }});
+  showModal("🏠 Phòng Đang Chờ", html, buttons, "menu");
+}
+
+function startOnlineGame() {
+  if (state.players.length < 2) { alert("Cần ít nhất 2 người."); return; }
+  state.started = true;
+  state.chanceDeck = shuffle(CHANCE_CARDS);
+  state.chestDeck = shuffle(CHEST_CARDS);
+  state.currentPlayer = 0;
+  state.phase = "roll";
+  state.diceRolled = false;
+  state.pendingPrompt = null;
+  state.debt = null;
+  addLog("🎮 Ván online bắt đầu!");
+  closeModal();
+  commit();
+}
+
+function showJoinRoomModal() {
+  showModal("🔗 Vào Phòng Online",
+    `<p>Nhập mã phòng (6 ký tự):</p>
+     <input type="text" id="join-code" placeholder="VD: ABC123" maxlength="6" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:1.1rem;text-transform:uppercase;text-align:center;letter-spacing:4px;margin-bottom:8px;">
+     <p>Tên của bạn:</p>
+     <input type="text" id="join-name" value="Player" maxlength="20" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:0.95rem;">`,
+    [
+      { text: "Vào Phòng", cls: "btn-primary", onClick: () => {
+        const code = (document.getElementById("join-code")?.value || "").trim().toUpperCase();
+        const name = (document.getElementById("join-name")?.value || "").trim() || "Player";
+        if (code.length !== 6) { alert("Mã phòng phải 6 ký tự."); return; }
+        closeModal();
+        joinRoom(code, name, false);
+      }},
+      { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
+    ], "menu");
+}
+
+// ============================================================
+// 17. RESUME OFFLINE
+// ============================================================
+function resumeOffline() {
+  local.online = false;
+  local.isHost = true;
+  local.myPlayerId = 0;
+  local.disconnected = false;
+  local.gameOver = false;
+  local.animating = false;
+  local.remoteAnim = null;
+  local.modalKind = null;
+  lastPromptSig = null;
+  lastPromptSoundKey = null;
+
+  renderBoard();
+  renderAll();
+  addLog("🔄 Đã khôi phục tiến trình.");
+
+  const active = state.players.filter(p => !p.bankrupt);
+  if (active.length <= 1 && state.started) {
+    showGameOver(active.length === 1 ? active[0].id : -2);
+    return;
+  }
+
+  if (state.pendingPrompt) {
+    return;
+  }
+  if (state.phase === "debt" && state.debt) {
+    state.pendingPrompt = { type: "debt", playerId: state.debt.debtorId, debt: state.debt };
+    renderAll();
+    return;
+  }
+  if (state.phase === "landing") {
+    const p = state.players[state.currentPlayer];
+    if (p) handleLanding(p, false);
+    return;
+  }
+  if (state.phase === "rolling" || state.phase === "moving" || state.phase === "action") {
+    state.phase = "roll";
+    state.diceRolled = false;
+    commit();
+  }
+}
+
+// ============================================================
+// 18. BOOT
+// ============================================================
+window.addEventListener("load", () => {
+  const sb = document.getElementById("sound-btn");
+  sb.onclick = () => {
+    soundEnabled = !soundEnabled;
+    sb.textContent = soundEnabled ? "🔊 Âm Thanh" : "🔇 Tắt";
+    if (soundEnabled) { initAudio(); playSound("popup"); }
+  };
+  document.addEventListener("click", initAudio, { once: true });
+
+  document.getElementById("save-menu-btn").onclick = () => {
+    if (local.online) return;
+    if (!state.players.length) return;
+    showMainMenuWithSave();
+  };
+
+  document.getElementById("reset-btn").onclick = () => {
+    showModal("🔄 Reset Game?", "<p>Xoá tiến trình và về menu?</p>", [
+      { text: "Có", cls: "btn-danger", onClick: () => {
+        closeModal();
+        clearSave();
+        clearAllSessions();
+        resetLocalForMenu();
+        showMainMenu({ clearSession: true, clearSave: true });
+      }},
+      { text: "Không", cls: "btn-info", onClick: closeModal }
+    ], "menu");
+  };
+
+  const lastRoom = localStorage.getItem(LAST_ROOM_KEY);
+  const hasOffline = !!localStorage.getItem(SAVE_KEY);
+
+  if (lastRoom) {
+    try {
+      const info = JSON.parse(lastRoom);
+      const token = localStorage.getItem(SESSION_PREFIX + info.code.toUpperCase());
+      if (token) {
+        showModal("🔄 Có Phiên Cũ",
+          `<p>Bạn có phiên chơi cũ ở phòng <strong>#${info.code}</strong>.</p>
+           <p>Tên: <strong>${info.name}</strong></p>
+           <p>Kết nối lại để tiếp tục ván đang chơi?</p>`,
+          [
+            { text: "🔄 Kết Nối Lại", cls: "btn-primary", onClick: () => {
+              closeModal();
+              local.currentJoinCode = info.code;
+              local.currentJoinName = info.name;
+              joinRoom(info.code, info.name, true);
+            }},
+            { text: "Bỏ Qua", cls: "btn-danger", onClick: () => {
+              closeModal();
+              clearAllSessions();
+              if (hasOffline && loadState()) {
+                showModal("🔄 Có Bản Lưu Offline", "<p>Tìm thấy tiến trình đã lưu.</p>", [
+                  { text: "▶️ Tiếp Tục", cls: "btn-primary", onClick: () => { closeModal(); resumeOffline(); } },
+                  { text: "🆕 Chơi Mới", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: true }); } }
+                ], "menu");
+              } else {
+                showMainMenu({ clearSession: true, clearSave: false });
+              }
+            }}
+          ], "menu");
+        return;
+      } else {
+        localStorage.removeItem(LAST_ROOM_KEY);
+      }
+    } catch (e) {
+      localStorage.removeItem(LAST_ROOM_KEY);
+    }
+  }
+
+  if (hasOffline && loadState()) {
+    showModal("🔄 Có Bản Lưu", "<p>Tìm thấy tiến trình đã lưu.</p>", [
+      { text: "▶️ Tiếp Tục", cls: "btn-primary", onClick: () => { closeModal(); resumeOffline(); } },
+      { text: "🆕 Chơi Mới", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: true }); } }
+    ], "menu");
+  } else {
+    showMainMenu({ clearSession: true, clearSave: false });
+  }
+});
+
+// Interval 1s: đếm ngược mất kết nối + timeout 5 phút trên host
+setInterval(() => {
+  if (!local.online) return;
+  let anyDc = false;
+  state.players.forEach(p => {
+    if (p.disconnectedAt) {
+      anyDc = true;
+      if (local.isHost && !p.bankrupt && Date.now() - p.disconnectedAt > 300000) {
+        addLog(`⏰ ${p.name} quá 5 phút không kết nối lại. Tự động đầu hàng.`);
+        p.disconnectedAt = null;
+        hostSurrender(p);
+      }
+    }
+  });
+  if (anyDc) {
+    renderPlayers();
+    updateControls();
+  }
+}, 1000);
+
+window.doSurrender = doSurrender;
+</script>
+</body>
+</html>
