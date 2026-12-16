@@ -52,6 +52,7 @@
   .panel h3 { font-size: 0.95rem; margin-bottom: 6px; color: #ffd700; border-bottom: 1px solid #486581; padding-bottom: 4px; }
   .player-card { background: #334e68; border-radius: 6px; padding: 8px; margin-bottom: 6px; border-left: 5px solid #fff; font-size: 0.82rem; }
   .player-card.active { background: #486581; box-shadow: 0 0 8px #ffd700; border: 1px solid #ffd700; }
+  .player-card.disconnected { opacity: 0.8; border-style: dashed; }
   .player-header { display: flex; justify-content: space-between; font-weight: bold; align-items: center; gap: 4px; }
   .player-props { font-size: 0.7rem; color: #bcccdc; display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
   .prop-tag { padding: 1px 4px; border-radius: 3px; background: #102a43; font-size: 0.65rem; }
@@ -70,10 +71,10 @@
   .online-badge { padding: 2px 8px; border-radius: 12px; font-size: 0.7rem; font-weight: bold; }
   .online-badge.host { background: #27ae60; color: #fff; }
   .online-badge.client { background: #2980b9; color: #fff; }
-  .surrender-btn { background: #7f8c8d; color: #fff; padding: 3px 8px; font-size: 0.7rem; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; }
+  .disconnect-badge { display: inline-block; background: #e67e22; color: #fff; padding: 1px 6px; border-radius: 4px; font-size: 0.68rem; margin-top: 4px; }
+  .surrender-btn { background: #7f8c8d; color: #fff; padding: 3px 8px; font-size: 0.7rem; border-radius: 4px; border: none; cursor: pointer; font-weight: bold; margin-left: 4px; }
   .surrender-btn:hover { background: #c0392b; }
   .waiting-banner { background: #fff3cd; padding: 8px; border-radius: 4px; text-align: center; font-size: 0.88rem; margin-top: 6px; }
-  .conn-status { font-family: 'Courier New', monospace; font-size: 0.78rem; background: #102a43; color: #a8dadc; padding: 8px; border-radius: 4px; margin: 8px 0; line-height: 1.5; text-align: left; }
   @media (max-width: 800px) { .cell .cell-name { font-size: 6px; } .cell .cell-price { font-size: 5.5px; } .token svg { width: 16px; height: 18px; } .sidebar { width: 95vw; } .center-title { font-size: 1.2rem; } h1 { font-size: 1rem; } }
 </style>
 </head>
@@ -82,7 +83,7 @@
 <header>
   <h1>🎲 CỜ TỶ PHÚ 🎲</h1>
   <button id="sound-btn" class="btn btn-grey" style="padding:6px 10px;font-size:0.8rem;">🔊 Âm Thanh</button>
-  <button id="save-menu-btn" class="btn btn-warning" style="padding:6px 10px;font-size:0.8rem;display:none;">💾 Lưu & Menu</button>
+  <button id="save-menu-btn" class="btn btn-info" style="padding:6px 10px;font-size:0.8rem;display:none;">💾 Lưu & Về Menu</button>
   <button id="reset-btn" class="btn btn-danger" style="padding:6px 10px;font-size:0.8rem;">🔄 Reset</button>
 </header>
 
@@ -119,7 +120,7 @@ const PROPERTIES = {
   4:  { id:4,  name:"QUANG TRUNG",    type:"street", group:"grey",  price:100, mortgage:50, houseCost:50,  hotelCost:50,  groupSize:3, rents:[6,30,90,270,400,550] },
   5:  { id:5,  name:"NGUYỄN KIỆM",    type:"street", group:"grey",  price:100, mortgage:50, houseCost:50,  hotelCost:50,  groupSize:3, rents:[6,30,90,270,400,550] },
   6:  { id:6,  name:"CỘNG HOÀ",       type:"street", group:"grey",  price:100, mortgage:50, houseCost:50,  hotelCost:50,  groupSize:3, rents:[8,40,100,300,450,600] },
-  7:  { id:7,  name:"HOÀNG VĂN THỤ",  type:"street", group:"blue",  price:100, mortgage:50, houseCost:100, hotelCost:100, groupSize:3, rents:[8,40,100,300,450,600] },
+  7:  { id:7,  name:"HOÀNG VĂN THỤ",  type:"street", group:"blue",  price:100, mortgage:50, houseCost:100,  hotelCost:100,  groupSize:3, rents:[8,40,100,300,450,600] },
   8:  { id:8,  name:"CÔNG TY ĐIỆN LỰC", type:"utility", group:"utility", price:200, mortgage:75 },
   9:  { id:9,  name:"TRƯỜNG CHINH",   type:"street", group:"blue",  price:140, mortgage:70, houseCost:100, hotelCost:100, groupSize:3, rents:[10,50,150,450,600,750] },
   10: { id:10, name:"LÊ ĐẠI HÀNH",    type:"street", group:"blue",  price:140, mortgage:70, houseCost:100, hotelCost:100, groupSize:3, rents:[10,50,150,450,600,750] },
@@ -213,9 +214,9 @@ const CHEST_CARDS = [
 
 const PLAYER_COLORS = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f"];
 const PLAYER_DEFAULTS = ["Đỏ", "Xanh Dương", "Xanh Lá", "Vàng"];
-const SAVE_KEY = "co_ty_phu_save_v5";
-const SESSION_PREFIX = "ctp_token_";
-const LAST_ROOM_KEY = "ctp_last_room";
+const SAVE_KEY = "co_ty_phu_save_v4";
+const ONLINE_SESSION_KEY = "co_ty_phu_online_session_v1";
+const RECONNECT_TIMEOUT_MS = 5 * 60 * 1000;
 
 // ============================================================
 // 2. SOUND
@@ -263,10 +264,10 @@ function playSound(name) {
 // ============================================================
 function defaultState() {
   return {
-    started: false,
     players: [], currentPlayer: 0, dice: [1, 1], diceRolled: false,
     phase: "roll", ownership: {}, chanceDeck: [], chestDeck: [],
-    log: [], debt: null, pendingPrompt: null, targetPos: null
+    log: [], debt: null, pendingPrompt: null, targetPos: null,
+    gameStarted: false
   };
 }
 let state = defaultState();
@@ -274,28 +275,48 @@ let state = defaultState();
 let local = {
   isHost: true, myPlayerId: 0, online: false, roomCode: null,
   peer: null, hostConn: null, connections: [], myPeerId: null,
-  animating: false, modalKind: null, remoteAnim: null,
-  disconnected: false, gameOver: false,
-  currentJoinCode: null, currentJoinName: null,
-  isReconnectAttempt: false, currentConn: null,
-  welcomeReceived: false
+  animating: false, movingPlayerId: null, pendingState: null,
+  disconnectTimers: {}, disconnectInterval: null, myName: ""
 };
 
-let lastTokenCells = new Set();
-let lastPromptSig = null;
-let lastPromptSoundKey = null;
-
-// ============================================================
-// 4. SAVE / LOG / UTILS
-// ============================================================
-function saveState() {
-  if (!state.players.length || local.online) return;
+function saveOnlineSession() {
+  if (!local.online || local.isHost || !local.roomCode) return;
   try {
-    const s = { ...state,
-      chanceDeck: state.chanceDeck.map(c => c.id),
-      chestDeck: state.chestDeck.map(c => c.id),
-      log: state.log.slice(0, 25)
-    };
+    sessionStorage.setItem(ONLINE_SESSION_KEY, JSON.stringify({
+      roomCode: local.roomCode,
+      playerId: local.myPlayerId,
+      name: local.myName
+    }));
+  } catch (e) {}
+}
+
+function loadOnlineSession() {
+  try {
+    const raw = sessionStorage.getItem(ONLINE_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+function clearOnlineSession() {
+  try { sessionStorage.removeItem(ONLINE_SESSION_KEY); } catch (e) {}
+}
+
+function updateHeaderButtons() {
+  const saveMenuBtn = document.getElementById("save-menu-btn");
+  if (!saveMenuBtn) return;
+  if (!local.online && state.players && state.players.length > 0) {
+    saveMenuBtn.style.display = "inline-block";
+    saveMenuBtn.disabled = !!local.animating;
+  } else {
+    saveMenuBtn.style.display = "none";
+  }
+}
+
+function saveState() {
+  if (!state.players.length) return;
+  if (local.online) return;
+  try {
+    const s = { ...state, chanceDeck: state.chanceDeck.map(c => c.id), chestDeck: state.chestDeck.map(c => c.id) };
     localStorage.setItem(SAVE_KEY, JSON.stringify(s));
   } catch (e) {}
 }
@@ -305,35 +326,20 @@ function loadState() {
   if (!raw) return false;
   try {
     const s = JSON.parse(raw);
-    s.chanceDeck = (s.chanceDeck || []).map(id => CHANCE_CARDS.find(c => c.id === id)).filter(Boolean);
-    s.chestDeck = (s.chestDeck || []).map(id => CHEST_CARDS.find(c => c.id === id)).filter(Boolean);
-    if (s.started === undefined) s.started = true;
+    s.chanceDeck = s.chanceDeck.map(id => CHANCE_CARDS.find(c => c.id === id)).filter(Boolean);
+    s.chestDeck = s.chestDeck.map(id => CHEST_CARDS.find(c => c.id === id)).filter(Boolean);
     state = { ...defaultState(), ...s };
     return state.players && state.players.length > 0;
   } catch (e) { return false; }
 }
-
 function clearSave() { localStorage.removeItem(SAVE_KEY); }
-
-function clearAllSessions() {
-  localStorage.removeItem(LAST_ROOM_KEY);
-  for (let i = localStorage.length - 1; i >= 0; i--) {
-    const k = localStorage.key(i);
-    if (k && k.startsWith(SESSION_PREFIX)) localStorage.removeItem(k);
-  }
-}
-
-function clearCurrentSession() {
-  localStorage.removeItem(LAST_ROOM_KEY);
-  if (local.currentJoinCode) localStorage.removeItem(SESSION_PREFIX + local.currentJoinCode.toUpperCase());
-}
 
 function addLog(msg) {
   state.log.unshift(msg);
-  if (state.log.length > 30) state.log.pop();
+  if (state.log.length > 50) state.log.pop();
   renderLog();
+  if (local.online && local.isHost) broadcastState();
 }
-
 function renderLog() {
   const box = document.getElementById("log-box");
   if (box) box.innerHTML = state.log.map(m => `<div class="log-entry">${m}</div>`).join("");
@@ -345,37 +351,31 @@ function shuffle(arr) {
   return a;
 }
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-
 // ============================================================
-// 5. INIT
+// 4. INIT
 // ============================================================
-function initGame(numPlayers, names) {
+function initGame(numPlayers, names, online = false) {
   state = defaultState();
-  state.started = true;
+  state.gameStarted = true;
   for (let i = 0; i < numPlayers; i++) {
     state.players.push({
       id: i, name: names[i] || PLAYER_DEFAULTS[i],
       color: PLAYER_COLORS[i], money: 200, pos: 0,
       inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false,
-      disconnectedAt: null
+      disconnected: false, disconnectDeadline: null
     });
   }
   state.chanceDeck = shuffle(CHANCE_CARDS);
   state.chestDeck = shuffle(CHEST_CARDS);
-  local.online = false; local.isHost = true; local.myPlayerId = 0;
-  local.animating = false; local.remoteAnim = null; local.disconnected = false;
-  local.gameOver = false; local.modalKind = null;
-  lastPromptSig = null; lastPromptSoundKey = null;
   addLog("🎮 Bắt đầu! Mỗi người $200.");
   addLog("🧭 Đi theo chiều kim đồng hồ từ Bắt Đầu.");
-  renderBoard();
-  renderAll();
-  saveState();
+  renderBoard(); renderPlayers(); updateDiceDisplay(); updateControls(); updateHeaderButtons();
+  if (!online) saveState();
+  if (local.online && local.isHost) broadcastState();
 }
 
 // ============================================================
-// 6. BOARD & RENDER
+// 5. RENDER
 // ============================================================
 function getGridPos(idx) {
   if (idx === 0) return { r: 11, c: 1 };
@@ -399,8 +399,6 @@ function getSide(idx) {
 function renderBoard() {
   const boardEl = document.getElementById("board");
   boardEl.innerHTML = "";
-  lastTokenCells.clear();
-
   const center = document.createElement("div");
   center.className = "board-center";
   center.innerHTML = `<div class="center-title">CỜ TỶ PHÚ</div>
@@ -494,18 +492,12 @@ function tokenOffset(i, n) {
 }
 
 function updateTokens() {
-  lastTokenCells.forEach(idx => {
-    const el = document.getElementById(`tokens-${idx}`);
-    if (el) el.innerHTML = "";
-  });
-  lastTokenCells.clear();
-
+  BOARD.forEach(c => { const el = document.getElementById(`tokens-${c.idx}`); if (el) el.innerHTML = ""; });
   const groups = {};
   state.players.forEach(p => { if (!p.bankrupt) (groups[p.pos] ||= []).push(p); });
   Object.entries(groups).forEach(([pos, list]) => {
     const cont = document.getElementById(`tokens-${pos}`);
     if (!cont) return;
-    lastTokenCells.add(+pos);
     list.forEach((p, i) => {
       const t = document.createElement("div");
       t.className = "token";
@@ -518,6 +510,14 @@ function updateTokens() {
   });
 }
 
+function formatRemainTime(deadline) {
+  if (!deadline) return "";
+  const rem = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  const m = Math.floor(rem / 60);
+  const s = rem % 60;
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
+
 function renderPlayers() {
   const el = document.getElementById("players-list");
   if (!el) return;
@@ -526,33 +526,25 @@ function renderPlayers() {
     const props = Object.keys(state.ownership).filter(k => state.ownership[k].owner === idx);
     const card = document.createElement("div");
     const isMe = local.online && idx === local.myPlayerId;
-    const isCurrent = idx === state.currentPlayer && state.started;
-    card.className = `player-card ${isCurrent ? "active" : ""}`;
+    const isCurrent = idx === state.currentPlayer;
+    card.className = `player-card ${isCurrent ? "active" : ""} ${p.disconnected ? "disconnected" : ""}`;
     card.style.borderLeftColor = p.color;
     const propsHtml = props.length ? props.map(k => {
       const own = state.ownership[k];
       const cls = own.mortgaged ? "mortgaged" : "";
       return `<span class="prop-tag ${cls}">${PROPERTIES[k].name}${own.houses === 5 ? " 🏨" : own.houses > 0 ? " " + "🏠".repeat(own.houses) : ""}</span>`;
     }).join("") : "<i>Chưa có tài sản</i>";
-
-    let dcBadge = "";
-    if (p.disconnectedAt) {
-      const elapsed = Math.floor((Date.now() - p.disconnectedAt) / 1000);
-      const remain = Math.max(0, 300 - elapsed);
-      const mm = Math.floor(remain / 60);
-      const ss = (remain % 60).toString().padStart(2, "0");
-      dcBadge = `<div style="color:#e67e22;font-size:0.7rem;margin-top:2px;">🔌 Mất kết nối — đợi ${mm}:${ss}</div>`;
-    }
-
-    const surrenderBtn = (local.online && isMe && !p.bankrupt && !local.gameOver)
+    const surrenderBtn = (local.online && isMe && !p.bankrupt) 
       ? `<button class="surrender-btn" onclick="doSurrender()">🏳️ Đầu Hàng</button>` : "";
-
+    const disconnectHtml = (p.disconnected && !p.bankrupt)
+      ? `<div><span class="disconnect-badge">🔌 Mất kết nối — chờ ${formatRemainTime(p.disconnectDeadline)}</span></div>` : "";
     card.innerHTML = `
       <div class="player-header">
         <span>${p.name} ${isMe ? "⭐" : ""} ${p.inJail ? "🔒" : ""} ${p.getOutFree > 0 ? `🎫x${p.getOutFree}` : ""}</span>
         <span style="color:#ffd700;">$${p.money}${surrenderBtn}</span>
       </div>
-      <div class="player-props">${propsHtml}</div>${dcBadge}`;
+      ${disconnectHtml}
+      <div class="player-props">${propsHtml}</div>`;
     el.appendChild(card);
   });
 }
@@ -565,49 +557,191 @@ function updateDiceDisplay() {
 }
 
 function renderAll() {
-  updateOwnershipVisuals();
-  updateTokens();
-  renderPlayers();
-  updateDiceDisplay();
-  renderLog();
-  updateControls();
-  renderPendingPrompt();
-  const smb = document.getElementById("save-menu-btn");
-  if (smb) smb.style.display = (!local.online && state.players.length > 0 && !local.gameOver) ? "inline-block" : "none";
-}
-
-function commit() {
-  renderAll();
-  if (local.online) { if (local.isHost) broadcastState(); }
-  else saveState();
+  updateOwnershipVisuals(); updateTokens(); renderPlayers();
+  updateDiceDisplay(); renderLog(); updateControls(); renderPendingPrompt();
+  updateHeaderButtons();
 }
 
 // ============================================================
-// 7. PROMPTS
+// 6. ACTION DISPATCH
+// ============================================================
+function doAction(kind, data = {}) {
+  if (local.online && !local.isHost) {
+    if (!local.hostConn || !local.hostConn.open) { addLog("⚠️ Mất kết nối với chủ phòng."); return; }
+    local.hostConn.send({ type: "action", kind, data });
+    return;
+  }
+  runAction(kind, data);
+}
+
+function doSurrender() {
+  if (!local.online) return;
+  if (!confirm("Bạn có chắc muốn đầu hàng? Bạn sẽ bị loại khỏi cuộc chơi.")) return;
+  doAction("surrender", {});
+}
+
+async function runAction(kind, data) {
+  const p = state.players[state.currentPlayer];
+
+  if (kind === "openAssets") {
+    state.pendingPrompt = { type: "assets", playerId: state.currentPlayer };
+    if (local.online && local.isHost) broadcastState();
+    renderPendingPrompt();
+    return;
+  }
+  if (kind === "closeAssets") {
+    state.pendingPrompt = null; closeModal();
+    if (local.online && local.isHost) broadcastState();
+    updateControls();
+    return;
+  }
+
+  switch (kind) {
+    case "roll":
+      if (local.animating || state.phase !== "roll") return;
+      if (p.bankrupt || p.disconnected) return;
+      await hostRollDice(p);
+      break;
+    case "buyProp":
+      if (state.pendingPrompt?.type !== "buy") return;
+      hostBuyProp(p, data.propId);
+      break;
+    case "skipBuy":
+      hostSkipBuy(p);
+      break;
+    case "build":
+      if (state.pendingPrompt?.type !== "build") return;
+      hostBuild(p, data.propId);
+      break;
+    case "skipBuild":
+      hostSkipBuild(p);
+      break;
+    case "endTurn":
+      if (state.phase !== "end") return;
+      hostEndTurn();
+      break;
+    case "mortgage":
+      hostMortgage(p, data.propId);
+      break;
+    case "unmortgage":
+      hostUnmortgage(p, data.propId);
+      break;
+    case "sellHouse":
+      hostSellHouse(p, data.propId);
+      break;
+    case "resolveDebt":
+      hostResolveDebt(p);
+      break;
+    case "bankrupt":
+      hostBankrupt(p);
+      break;
+    case "surrender":
+      hostSurrender(p);
+      break;
+    case "jailPay":
+      hostJailPay(p);
+      break;
+    case "jailCard":
+      hostJailCard(p);
+      break;
+    case "cardApply":
+      if (state.pendingPrompt?.type !== "card") return;
+      hostApplyCard(p);
+      break;
+  }
+  if (local.online && local.isHost) broadcastState();
+}
+
+// ============================================================
+// 7. UPDATE CONTROLS
+// ============================================================
+function updateControls() {
+  if (!state.players.length) return;
+  const controls = document.getElementById("controls");
+  const status = document.getElementById("status-box");
+  if (!controls || !status) return;
+  const p = state.players[state.currentPlayer];
+  const isMyTurn = !local.online || local.myPlayerId === state.currentPlayer;
+  controls.innerHTML = "";
+  updateHeaderButtons();
+
+  if (local.animating) {
+    const mover = (local.movingPlayerId != null && state.players[local.movingPlayerId]) ? state.players[local.movingPlayerId] : p;
+    status.textContent = `🚶 ${mover.name} đang di chuyển...`;
+    return;
+  }
+  if (p.bankrupt) {
+    if (!local.online || local.isHost) hostEndTurn();
+    return;
+  }
+
+  if (local.online && p.disconnected) {
+    status.textContent = `🔌 ${p.name} đang mất kết nối (${formatRemainTime(p.disconnectDeadline)}). Đang chờ kết nối lại...`;
+    return;
+  }
+
+  if (!isMyTurn) {
+    status.textContent = `⏳ Đang chờ ${p.name}...`;
+    return;
+  }
+
+  if (state.phase === "roll") {
+    const btnRoll = document.createElement("button");
+    btnRoll.className = "btn btn-primary";
+    btnRoll.textContent = "🎲 Lắc Xúc Xắc";
+    btnRoll.onclick = () => doAction("roll", {});
+    controls.appendChild(btnRoll);
+
+    if (p.inJail) {
+      const btnPay = document.createElement("button");
+      btnPay.className = "btn btn-warning";
+      btnPay.textContent = "💵 Nộp $50 Ra Tù";
+      btnPay.disabled = p.money < 50;
+      btnPay.onclick = () => doAction("jailPay", {});
+      controls.appendChild(btnPay);
+
+      if (p.getOutFree > 0) {
+        const btnCard = document.createElement("button");
+        btnCard.className = "btn btn-info";
+        btnCard.textContent = "🎫 Dùng Thẻ Ra Tù";
+        btnCard.onclick = () => doAction("jailCard", {});
+        controls.appendChild(btnCard);
+      }
+    }
+    status.textContent = `Lượt của ${p.name} — Nhấn Lắc Xúc Xắc.`;
+  } else if (state.phase === "end") {
+    const btnEnd = document.createElement("button");
+    btnEnd.className = "btn btn-info";
+    btnEnd.textContent = "➡️ Kết Thúc Lượt";
+    btnEnd.onclick = () => doAction("endTurn", {});
+    controls.appendChild(btnEnd);
+    status.textContent = `Lượt của ${p.name} — Hoàn tất hành động.`;
+  } else if (state.phase === "action" || state.phase === "debt") {
+    status.textContent = `Lượt của ${p.name} — Hãy chọn trong hộp thoại.`;
+  } else {
+    status.textContent = `Lượt của ${p.name}.`;
+  }
+
+  if ((state.phase === "roll" || state.phase === "end") && !local.animating && p && !p.bankrupt) {
+    const ownedCount = Object.values(state.ownership).filter(o => o.owner === p.id).length;
+    if (ownedCount > 0) {
+      const btnAssets = document.createElement("button");
+      btnAssets.className = "btn btn-purple";
+      btnAssets.textContent = "🏠 Quản Lý Tài Sản";
+      btnAssets.onclick = () => doAction("openAssets", {});
+      controls.appendChild(btnAssets);
+    }
+  }
+}
+
+// ============================================================
+// 8. PENDING PROMPT — SỬA LOGIC OFFLINE/ONLINE
 // ============================================================
 function renderPendingPrompt() {
   const pp = state.pendingPrompt;
-  if (!pp) {
-    lastPromptSig = null;
-    lastPromptSoundKey = null;
-    if (local.modalKind === "prompt") closeModal();
-    return;
-  }
+  if (!pp) { closeModal(); return; }
   const interactive = !local.online || pp.playerId === local.myPlayerId;
-  const sig = JSON.stringify({
-    pp, interactive,
-    m: state.players.map(p => p.money),
-    o: state.ownership
-  });
-  if (sig === lastPromptSig && local.modalKind === "prompt") return;
-  lastPromptSig = sig;
-
-  const soundKey = pp.type + ":" + pp.playerId + ":" + (pp.propId ?? "") + ":" + (pp.cardId ?? "") + ":" + (pp.debt?.amount ?? "");
-  if (soundKey !== lastPromptSoundKey) {
-    lastPromptSoundKey = soundKey;
-    playSound("popup");
-  }
-
+  playSound('popup');
   if (pp.type === "buy") renderBuyPrompt(pp, interactive);
   else if (pp.type === "build") renderBuildPrompt(pp, interactive);
   else if (pp.type === "card") renderCardPrompt(pp, interactive);
@@ -627,13 +761,14 @@ function renderBuyPrompt(pp, interactive) {
 
   if (!interactive) {
     html += `<p class="waiting-banner">⏳ Đang chờ <strong>${p.name}</strong> quyết định...</p>`;
-    showModal(`🏠 ${p.name} cân nhắc mua ${prop.name}`, html, [], "prompt");
+    showModal(`🏠 ${p.name} cân nhắc mua ${prop.name}`, html, []);
     return;
   }
+
   showModal(`Mua ${prop.name}?`, html, [
     { text: `Mua ($${prop.price})`, cls: "btn-primary", onClick: () => doAction("buyProp", { propId: pp.propId }) },
     { text: "Không mua", cls: "btn-danger", onClick: () => doAction("skipBuy", {}) }
-  ], "prompt");
+  ]);
 }
 
 function renderBuildPrompt(pp, interactive) {
@@ -653,7 +788,7 @@ function renderBuildPrompt(pp, interactive) {
 
   if (!interactive) {
     html += `<p class="waiting-banner">⏳ Đang chờ <strong>${p.name}</strong> quyết định...</p>`;
-    showModal(`🏠 ${p.name} tại ${prop.name}`, html, [], "prompt");
+    showModal(`🏠 ${p.name} tại ${prop.name}`, html, []);
     return;
   }
 
@@ -663,7 +798,7 @@ function renderBuildPrompt(pp, interactive) {
     buttons.push({ text: label, cls: "btn-primary", onClick: () => doAction("build", { propId: pp.propId }) });
   }
   buttons.push({ text: "Bỏ qua", cls: "btn-info", onClick: () => doAction("skipBuild", {}) });
-  showModal(`Ô đất của bạn: ${prop.name}`, html, buttons, "prompt");
+  showModal(`Ô đất của bạn: ${prop.name}`, html, buttons);
 }
 
 function renderCardPrompt(pp, interactive) {
@@ -676,12 +811,13 @@ function renderCardPrompt(pp, interactive) {
 
   if (!interactive) {
     html += `<p class="waiting-banner">⏳ <strong>${p.name}</strong> đang thực hiện thẻ...</p>`;
-    showModal(`${title} — ${p.name}`, html, [], "prompt");
+    showModal(`${title} — ${p.name}`, html, []);
     return;
   }
+
   showModal(title, html, [
     { text: "Thực hiện", cls: "btn-primary", onClick: () => doAction("cardApply", {}) }
-  ], "prompt");
+  ]);
 }
 
 function renderDebtPrompt(pp, interactive) {
@@ -698,7 +834,7 @@ function renderDebtPrompt(pp, interactive) {
 
   if (!interactive) {
     html += `<p class="waiting-banner">⏳ Đang chờ <strong>${debtor.name}</strong> giải quyết nợ...</p>`;
-    showModal(`⚠️ ${debtor.name} Đang Nợ`, html, [], "prompt");
+    showModal(`⚠️ ${debtor.name} Đang Nợ`, html, []);
     return;
   }
 
@@ -732,7 +868,7 @@ function renderDebtPrompt(pp, interactive) {
     buttons.push({ text: `💵 Trả Nợ ($${d.amount})`, cls: "btn-primary", onClick: () => doAction("resolveDebt", {}) });
   }
   buttons.push({ text: "💀 Phá Sản", cls: "btn-danger", onClick: () => doAction("bankrupt", {}) });
-  showModal("⚠️ Bạn Đang Nợ", html, buttons, "prompt");
+  showModal("⚠️ Bạn Đang Nợ", html, buttons);
   document.getElementById("modal-text").querySelectorAll("button[data-act]").forEach(btn => {
     btn.onclick = () => {
       const pid = +btn.dataset.pid, act = btn.dataset.act;
@@ -749,7 +885,7 @@ function renderAssetsPrompt(pp, interactive) {
 
   if (props.length === 0) {
     showModal(`🏠 Tài sản của ${p.name}`, "<p>Chưa có tài sản.</p>",
-      interactive ? [{ text: "Đóng", cls: "btn-info", onClick: () => doAction("closeAssets", {}) }] : [], "prompt");
+      interactive ? [{ text: "Đóng", cls: "btn-info", onClick: () => doAction("closeAssets", {}) }] : []);
     return;
   }
 
@@ -797,7 +933,7 @@ function renderAssetsPrompt(pp, interactive) {
   html += `</div>`;
 
   const modalButtons = interactive ? [{ text: "Đóng", cls: "btn-info", onClick: () => doAction("closeAssets", {}) }] : [];
-  showModal(`🏠 Tài sản của ${p.name}`, html, modalButtons, "prompt");
+  showModal(`🏠 Tài sản của ${p.name}`, html, modalButtons);
 
   if (interactive) {
     document.getElementById("modal-text").querySelectorAll("button[data-act]").forEach(btn => {
@@ -810,242 +946,21 @@ function renderAssetsPrompt(pp, interactive) {
 }
 
 // ============================================================
-// 8. ACTION DISPATCH
+// 9. HOST ACTION IMPLEMENTATIONS
 // ============================================================
-function doAction(kind, data = {}) {
-  if (local.gameOver) return;
-  if (local.online && !local.isHost) {
-    if (local.disconnected || !local.hostConn || !local.hostConn.open) return;
-    if (kind === "roll") {
-      if (local.animating) return;
-      local.animating = true;
-      updateControls();
-      setTimeout(() => {
-        if (local.online && !local.isHost && local.animating) {
-          local.animating = false;
-          updateControls();
-        }
-      }, 5000);
-    }
-    try { local.hostConn.send({ type: "action", kind, data }); } catch (e) { console.error("send action failed", e); }
-    return;
-  }
-  runAction(kind, data);
-}
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-function doSurrender() {
-  if (!local.online || local.gameOver) return;
-  if (!confirm("Bạn có chắc muốn đầu hàng? Bạn sẽ bị loại khỏi cuộc chơi.")) return;
-  if (local.isHost) {
-    const p = state.players[local.myPlayerId];
-    if (p && !p.bankrupt) hostSurrender(p);
-  } else {
-    if (local.disconnected || !local.hostConn || !local.hostConn.open) return;
-    try { local.hostConn.send({ type: "action", kind: "surrender", data: {} }); } catch (e) {}
-  }
-}
-
-async function runAction(kind, data) {
-  if (local.gameOver) return;
-  const p = state.players[state.currentPlayer];
-  if (!p) return;
-
-  if (kind === "openAssets") {
-    state.pendingPrompt = { type: "assets", playerId: state.currentPlayer };
-    commit();
-    return;
-  }
-  if (kind === "closeAssets") {
-    state.pendingPrompt = null;
-    closeModal();
-    commit();
-    return;
-  }
-
-  switch (kind) {
-    case "roll":
-      if (local.animating || state.phase !== "roll" || p.bankrupt) return;
-      await hostRollDice(p);
-      break;
-    case "buyProp":
-      if (state.pendingPrompt?.type !== "buy") return;
-      hostBuyProp(p, data.propId);
-      break;
-    case "skipBuy":
-      if (state.pendingPrompt?.type !== "buy") return;
-      hostSkipBuy(p);
-      break;
-    case "build":
-      if (state.pendingPrompt?.type !== "build") return;
-      hostBuild(p, data.propId);
-      break;
-    case "skipBuild":
-      if (state.pendingPrompt?.type !== "build") return;
-      hostSkipBuild(p);
-      break;
-    case "endTurn":
-      if (state.phase !== "end") return;
-      hostEndTurn();
-      break;
-    case "mortgage":
-      hostMortgage(p, data.propId);
-      break;
-    case "unmortgage":
-      hostUnmortgage(p, data.propId);
-      break;
-    case "sellHouse":
-      hostSellHouse(p, data.propId);
-      break;
-    case "resolveDebt":
-      hostResolveDebt(p);
-      break;
-    case "bankrupt":
-      hostBankrupt(p);
-      break;
-    case "jailPay":
-      hostJailPay(p);
-      break;
-    case "jailCard":
-      hostJailCard(p);
-      break;
-    case "cardApply":
-      if (state.pendingPrompt?.type !== "card") return;
-      hostApplyCard(p);
-      break;
-  }
-}
-
-// ============================================================
-// 9. UPDATE CONTROLS
-// ============================================================
-function updateControls() {
-  if (!state.players.length) return;
-  const controls = document.getElementById("controls");
-  const status = document.getElementById("status-box");
-  if (!controls || !status) return;
-  const p = state.players[state.currentPlayer];
-  controls.innerHTML = "";
-
-  if (local.gameOver) {
-    status.textContent = "🏁 Ván đã kết thúc.";
-    return;
-  }
-
-  if (!state.started) {
-    if (local.online && local.isHost) {
-      const btnStart = document.createElement("button");
-      btnStart.className = "btn btn-primary";
-      btnStart.textContent = "🚀 Bắt Đầu";
-      btnStart.disabled = state.players.length < 2;
-      btnStart.onclick = startOnlineGame;
-      controls.appendChild(btnStart);
-      const btnWait = document.createElement("button");
-      btnWait.className = "btn btn-info";
-      btnWait.textContent = "📋 Mã Phòng";
-      btnWait.onclick = showWaitingModal;
-      controls.appendChild(btnWait);
-      status.textContent = `Phòng #${local.roomCode} — Người chơi: ${state.players.length}/4. Chờ thêm hoặc bắt đầu.`;
-    } else if (local.online) {
-      status.textContent = "⏳ Đang chờ Host bắt đầu...";
-    } else {
-      status.textContent = "Chưa bắt đầu.";
-    }
-    return;
-  }
-
-  if (local.online && local.disconnected) {
-    status.textContent = "🔌 Mất kết nối — đang chờ kết nối lại...";
-    return;
-  }
-
-  if (local.animating) {
-    const nm = state.players[state.currentPlayer]?.name || "";
-    const moving = local.remoteAnim?.type === "moving" || state.phase === "moving" || state.phase === "landing";
-    status.textContent = moving ? `🚶 ${nm} đang di chuyển...` : `🎲 ${nm} đang lắc xúc xắc...`;
-    return;
-  }
-
-  const isMyTurn = !local.online || local.myPlayerId === state.currentPlayer;
-
-  if (!p) return;
-  if (p.bankrupt) {
-    if (!local.online || local.isHost) { hostEndTurn(); return; }
-    status.textContent = "⏳ Đang chờ...";
-    return;
-  }
-
-  if (!isMyTurn) {
-    if (local.remoteAnim?.type === "rolling") status.textContent = `🎲 ${p.name} đang lắc xúc xắc...`;
-    else if (local.remoteAnim?.type === "moving") status.textContent = `🚶 ${p.name} đang di chuyển...`;
-    else status.textContent = `⏳ Đang chờ ${p.name}...`;
-    return;
-  }
-
-  if (state.phase === "roll") {
-    const btnRoll = document.createElement("button");
-    btnRoll.className = "btn btn-primary";
-    btnRoll.textContent = "🎲 Lắc Xúc Xắc";
-    btnRoll.onclick = () => doAction("roll", {});
-    controls.appendChild(btnRoll);
-
-    if (p.inJail) {
-      const btnPay = document.createElement("button");
-      btnPay.className = "btn btn-warning";
-      btnPay.textContent = "💵 Nộp $50 Ra Tù";
-      btnPay.disabled = p.money < 50;
-      btnPay.onclick = () => doAction("jailPay", {});
-      controls.appendChild(btnPay);
-
-      if (p.getOutFree > 0) {
-        const btnCard = document.createElement("button");
-        btnCard.className = "btn btn-info";
-        btnCard.textContent = "🎫 Dùng Thẻ Ra Tù";
-        btnCard.onclick = () => doAction("jailCard", {});
-        controls.appendChild(btnCard);
-      }
-    }
-    status.textContent = `Lượt của ${p.name} — Nhấn Lắc Xúc Xắc.`;
-  } else if (state.phase === "end") {
-    const btnEnd = document.createElement("button");
-    btnEnd.className = "btn btn-info";
-    btnEnd.textContent = "➡️ Kết Thúc Lượt";
-    btnEnd.onclick = () => doAction("endTurn", {});
-    controls.appendChild(btnEnd);
-    status.textContent = `Lượt của ${p.name} — Hoàn tất hành động.`;
-  } else if (state.phase === "action" || state.phase === "debt") {
-    status.textContent = `Lượt của ${p.name} — Hãy chọn trong hộp thoại.`;
-  } else if (state.phase === "rolling" || state.phase === "moving" || state.phase === "landing") {
-    status.textContent = `⏳ ${p.name} đang thực hiện lượt...`;
-  } else {
-    status.textContent = `Lượt của ${p.name}.`;
-  }
-
-  if ((state.phase === "roll" || state.phase === "end") && !local.animating && p && !p.bankrupt) {
-    const ownedCount = Object.values(state.ownership).filter(o => o.owner === p.id).length;
-    if (ownedCount > 0) {
-      const btnAssets = document.createElement("button");
-      btnAssets.className = "btn btn-purple";
-      btnAssets.textContent = "🏠 Quản Lý Tài Sản";
-      btnAssets.onclick = () => doAction("openAssets", {});
-      controls.appendChild(btnAssets);
-    }
-  }
-}
-
-// ============================================================
-// 10. GAME FLOW (HOST / OFFLINE)
-// ============================================================
 async function hostRollDice(p) {
   local.animating = true;
+  local.movingPlayerId = p.id;
   state.phase = "rolling";
-  local.remoteAnim = { type: "rolling", id: p.id };
   updateControls();
 
-  playSound("dice");
-  broadcastAnim({ kind: "diceStart" });
+  playSound('dice');
   const die1 = document.getElementById("die1"), die2 = document.getElementById("die2");
   if (die1) die1.classList.add("rolling");
   if (die2) die2.classList.add("rolling");
+  if (local.online && local.isHost) broadcastAnim({ kind: "diceStart" });
 
   for (let i = 0; i < 14; i++) {
     if (die1) die1.textContent = Math.floor(Math.random() * 6) + 1;
@@ -1056,15 +971,14 @@ async function hostRollDice(p) {
   const d2 = Math.floor(Math.random() * 6) + 1;
   if (die1) { die1.classList.remove("rolling"); die1.textContent = d1; }
   if (die2) { die2.classList.remove("rolling"); die2.textContent = d2; }
-  playSound("diceResult");
+  playSound('diceResult');
 
   state.dice = [d1, d2];
   state.diceRolled = true;
   addLog(`🎲 ${p.name} lắc ${d1} + ${d2} = ${d1 + d2}${d1 === d2 ? " (Đôi!)" : ""}`);
-  broadcastAnim({ kind: "diceResult", d1, d2 });
-  local.remoteAnim = null;
+  if (local.online && local.isHost) broadcastAnim({ kind: "diceResult", d1, d2 });
 
-  await sleep(600);
+  await sleep(700);
 
   if (p.inJail) {
     if (d1 === d2) {
@@ -1074,10 +988,9 @@ async function hostRollDice(p) {
     } else {
       p.jailTurns++;
       addLog(`🔒 ${p.name} không lắc đôi, ở tù.`);
-      local.animating = false;
-      local.remoteAnim = null;
-      state.phase = "end";
-      commit();
+      local.animating = false; local.movingPlayerId = null; state.phase = "end";
+      if (local.online && local.isHost) broadcastState();
+      updateControls();
     }
     return;
   }
@@ -1086,68 +999,65 @@ async function hostRollDice(p) {
 
 async function hostMovePlayerBy(p, steps) {
   const target = (p.pos + steps) % 40;
-  state.phase = "moving";
-  local.remoteAnim = { type: "moving", id: p.id };
   await hostAnimateTo(p, target, true, true);
   local.animating = false;
-  local.remoteAnim = null;
+  local.movingPlayerId = null;
   state.phase = "landing";
   state.targetPos = target;
+  if (local.online && local.isHost) broadcastState();
   await handleLanding(p, false);
 }
 
 async function hostAnimateTo(p, targetIdx, forward = true, collectGo = true) {
+  local.animating = true;
+  local.movingPlayerId = p.id;
+  updateControls();
   let guard = 0;
   while (p.pos !== targetIdx && guard < 200) {
+    let passedGo = false;
     if (forward) {
       p.pos = (p.pos + 1) % 40;
       if (collectGo && p.pos === 0) {
         p.money += 200;
+        passedGo = true;
         addLog(`💰 ${p.name} qua Bắt Đầu +$200.`);
         renderPlayers();
-        broadcastMoney(p.id, p.money);
-        playSound("money");
       }
     } else {
       p.pos = (p.pos - 1 + 40) % 40;
     }
     updateTokens();
-    playSound("move");
-    broadcastMoveStep(p.id, p.pos);
-    await sleep(130);
+    playSound('move');
+    if (local.online && local.isHost) {
+      broadcastAnim({ kind: "moveStep", playerId: p.id, pos: p.pos, money: p.money, passedGo });
+    }
+    await sleep(140);
     guard++;
   }
-  await sleep(220);
+  if (local.online && local.isHost) {
+    broadcastAnim({ kind: "moveEnd", playerId: p.id, pos: p.pos });
+  }
+  await sleep(280);
 }
 
 async function handleLanding(p, doubleRent = false) {
   const cell = BOARD[p.pos];
   addLog(`📍 ${p.name} dừng tại ${getCellDisplayName(cell)}.`);
 
-  if (cell.type === "go") { state.phase = "end"; commit(); }
-  else if (cell.type === "jail") { addLog(`🚔 ${p.name} chỉ ghé thăm tù.`); state.phase = "end"; commit(); }
-  else if (cell.type === "parking") { addLog(`🅿️ ${p.name} nghỉ ngơi.`); state.phase = "end"; commit(); }
+  if (cell.type === "go") { state.phase = "end"; endLanding(); }
+  else if (cell.type === "jail") { addLog(`🚔 ${p.name} chỉ ghé thăm tù.`); state.phase = "end"; endLanding(); }
+  else if (cell.type === "parking") { addLog(`🅿️ ${p.name} nghỉ ngơi.`); state.phase = "end"; endLanding(); }
   else if (cell.type === "gotojail") { await hostGoToJail(p); }
   else if (cell.type === "tax") {
     const amt = cell.amount || 100;
     const paid = hostPayMoney(p, amt, "bank", null, `Thuế ${cell.name}`);
-    if (paid) { state.phase = "end"; commit(); }
+    if (paid) { state.phase = "end"; endLanding(); }
   } else if (cell.type === "chance") { hostDrawCard(p, "chance"); }
   else if (cell.type === "chest") { hostDrawCard(p, "chest"); }
   else if (cell.type === "prop") {
     const pid = cell.propId;
     const own = state.ownership[pid];
     if (!own) {
-      if (p.money < PROPERTIES[pid].price) {
-        addLog(`❌ ${p.name} không đủ tiền mua ${PROPERTIES[pid].name} ($${PROPERTIES[pid].price}).`);
-        state.pendingPrompt = null;
-        state.phase = "end";
-        closeModal();
-        renderAll();
-        if (local.online && local.isHost) broadcastState();
-        saveState();
-        return;
-      }
       state.pendingPrompt = { type: "buy", propId: pid, playerId: p.id };
       state.phase = "action";
       if (local.online && local.isHost) broadcastState();
@@ -1155,19 +1065,26 @@ async function handleLanding(p, doubleRent = false) {
     } else if (own.owner === p.id) {
       state.pendingPrompt = { type: "build", propId: pid, playerId: p.id };
       state.phase = "action";
-      commit();
+      if (local.online && local.isHost) broadcastState();
+      renderPendingPrompt();
     } else {
       const prop = PROPERTIES[pid];
       if (own.mortgaged) {
         addLog(`🏦 ${prop.name} đang cầm cố, ${p.name} không trả thuê.`);
-        state.phase = "end"; commit();
+        state.phase = "end"; endLanding();
       } else {
         const rent = getRentValue(pid, state.dice[0] + state.dice[1], doubleRent);
         const paid = hostPayMoney(p, rent, "player", own.owner, `Thuê ${prop.name}`);
-        if (paid) { state.phase = "end"; commit(); }
+        if (paid) { state.phase = "end"; endLanding(); }
       }
     }
   }
+}
+
+function endLanding() {
+  if (local.online && local.isHost) broadcastState();
+  renderAll();
+  saveState();
 }
 
 function getCellDisplayName(cell) {
@@ -1176,7 +1093,7 @@ function getCellDisplayName(cell) {
 }
 
 // ============================================================
-// 11. MONEY & DEBT
+// 10. MONEY & DEBT
 // ============================================================
 function hostPayMoney(p, amount, creditorType, creditorId, reason) {
   if (amount <= 0) return true;
@@ -1188,46 +1105,54 @@ function hostPayMoney(p, amount, creditorType, creditorId, reason) {
     } else {
       addLog(`💸 ${p.name} trả $${amount} (${reason}).`);
     }
-    playSound("money");
+    playSound('money');
     renderPlayers();
     return true;
+  } else {
+    state.debt = { debtorId: p.id, creditorType, creditorId, amount, reason };
+    state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+    state.phase = "debt";
+    addLog(`⚠️ ${p.name} không đủ tiền trả $${amount} (${reason}). Ghi nợ.`);
+    renderPlayers();
+    if (local.online && local.isHost) broadcastState();
+    renderPendingPrompt();
+    saveState();
+    return false;
   }
-  state.debt = { debtorId: p.id, creditorType, creditorId, amount, reason };
-  state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
-  state.phase = "debt";
-  addLog(`⚠️ ${p.name} không đủ tiền trả $${amount} (${reason}). Ghi nợ.`);
-  commit();
-  return false;
 }
 
 function hostPayEach(p, amount) {
   const others = state.players.filter(x => x.id !== p.id && !x.bankrupt);
   const total = amount * others.length;
   if (p.money >= total) {
-    p.money -= total;
-    others.forEach(x => x.money += amount);
+    p.money -= total; others.forEach(x => x.money += amount);
     addLog(`💸 ${p.name} trả $${amount} mỗi người.`);
-    playSound("money");
+    playSound('money');
     renderPlayers();
     return true;
+  } else {
+    state.debt = { debtorId: p.id, creditorType: "players_pool", creditorId: null, amount: total, reason: `Trả $${amount} mỗi người` };
+    state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+    state.phase = "debt";
+    addLog(`⚠️ ${p.name} không đủ tiền trả $${amount} mỗi người. Ghi nợ tập thể.`);
+    if (local.online && local.isHost) broadcastState();
+    renderPendingPrompt();
+    saveState();
+    return false;
   }
-  state.debt = { debtorId: p.id, creditorType: "players_pool", creditorId: null, amount: total, reason: `Trả $${amount} mỗi người` };
-  state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
-  state.phase = "debt";
-  addLog(`⚠️ ${p.name} không đủ tiền trả $${amount} mỗi người. Ghi nợ tập thể.`);
-  commit();
-  return false;
 }
 
 // ============================================================
-// 12. CARD ACTIONS
+// 11. CARD ACTIONS
 // ============================================================
 function hostDrawCard(p, deckType) {
   const deck = deckType === "chance" ? state.chanceDeck : state.chestDeck;
   const card = deck.shift(); deck.push(card);
   state.pendingPrompt = { type: "card", deckType, cardId: card.id, playerId: p.id };
   state.phase = "action";
-  commit();
+  if (local.online && local.isHost) broadcastState();
+  renderPendingPrompt();
+  saveState();
 }
 
 async function hostApplyCard(p) {
@@ -1235,10 +1160,9 @@ async function hostApplyCard(p) {
   if (!pp || pp.type !== "card") return;
   const deck = pp.deckType === "chance" ? CHANCE_CARDS : CHEST_CARDS;
   const card = deck.find(c => c.id === pp.cardId);
+  if (!card) { state.pendingPrompt = null; state.phase = "end"; return; }
   state.pendingPrompt = null;
   closeModal();
-  if (!card) { state.phase = "end"; commit(); return; }
-  commit();
   await hostExecuteCardAction(p, card.action);
 }
 
@@ -1247,45 +1171,35 @@ async function hostExecuteCardAction(p, action) {
     if (action.amount >= 0) {
       p.money += action.amount;
       addLog(`💵 ${p.name} nhận $${action.amount}.`);
-      playSound("money");
+      playSound('money');
       renderPlayers();
-      state.phase = "end"; commit();
+      state.phase = "end"; endLanding();
     } else {
       const paid = hostPayMoney(p, -action.amount, "bank", null, "Thẻ phạt");
-      if (paid) { state.phase = "end"; commit(); }
+      if (paid) { state.phase = "end"; endLanding(); }
     }
   } else if (action.type === "payEach") {
     const paid = hostPayEach(p, action.amount);
-    if (paid) { state.phase = "end"; commit(); }
+    if (paid) { state.phase = "end"; endLanding(); }
   } else if (action.type === "collectEach") {
     const others = state.players.filter(x => x.id !== p.id && !x.bankrupt);
     others.forEach(x => { x.money -= action.amount; p.money += action.amount; });
     addLog(`💰 ${p.name} thu $${action.amount} từ mỗi người.`);
-    playSound("money");
+    playSound('money');
     renderPlayers();
-    state.phase = "end"; commit();
+    state.phase = "end"; endLanding();
   } else if (action.type === "moveBack") {
-    local.animating = true;
-    state.phase = "moving";
-    local.remoteAnim = { type: "moving", id: p.id };
-    updateControls();
     const target = (p.pos - action.steps + 40) % 40;
     addLog(`↩️ ${p.name} đi lùi ${action.steps} bước.`);
     await hostAnimateTo(p, target, false, false);
     local.animating = false;
-    local.remoteAnim = null;
-    state.phase = "landing";
+    local.movingPlayerId = null;
     await handleLanding(p, false);
   } else if (action.type === "moveTo") {
-    local.animating = true;
-    state.phase = "moving";
-    local.remoteAnim = { type: "moving", id: p.id };
-    updateControls();
     addLog(`➡️ ${p.name} đến ô ${getCellDisplayName(BOARD[action.idx])}.`);
     await hostAnimateTo(p, action.idx, true, true);
     local.animating = false;
-    local.remoteAnim = null;
-    state.phase = "landing";
+    local.movingPlayerId = null;
     await handleLanding(p, false);
   } else if (action.type === "goJail") {
     await hostGoToJail(p);
@@ -1293,7 +1207,7 @@ async function hostExecuteCardAction(p, action) {
     p.getOutFree++;
     addLog(`🎫 ${p.name} nhận thẻ Ra Tù.`);
     renderPlayers();
-    state.phase = "end"; commit();
+    state.phase = "end"; endLanding();
   } else if (action.type === "repair") {
     let total = 0;
     Object.entries(state.ownership).forEach(([pid, data]) => {
@@ -1304,22 +1218,17 @@ async function hostExecuteCardAction(p, action) {
     });
     if (total > 0) {
       const paid = hostPayMoney(p, total, "bank", null, "Sửa chữa");
-      if (paid) { state.phase = "end"; commit(); }
+      if (paid) { state.phase = "end"; endLanding(); }
     } else {
       addLog(`🔧 ${p.name} không có nhà để sửa.`);
-      state.phase = "end"; commit();
+      state.phase = "end"; endLanding();
     }
   } else if (action.type === "nearestStation" || action.type === "nearestUtility") {
     const targetType = action.type === "nearestStation" ? "station" : "utility";
     const target = findNextPos(p.pos, c => c.type === "prop" && PROPERTIES[c.propId].type === targetType);
-    local.animating = true;
-    state.phase = "moving";
-    local.remoteAnim = { type: "moving", id: p.id };
-    updateControls();
     await hostAnimateTo(p, target, true, true);
     local.animating = false;
-    local.remoteAnim = null;
-    state.phase = "landing";
+    local.movingPlayerId = null;
     await handleLanding(p, !!action.doubleRent);
   }
 }
@@ -1334,42 +1243,43 @@ function findNextPos(from, pred) {
 }
 
 async function hostGoToJail(p) {
-  local.animating = true;
-  updateControls();
-  playSound("jail");
-  p.pos = 10;
-  p.inJail = true;
+  local.animating = true; local.movingPlayerId = p.id; updateControls();
+  playSound('jail');
+  p.pos = 10; p.inJail = true;
   addLog(`🚔 ${p.name} vào tù!`);
-  updateTokens();
-  renderPlayers();
-  await sleep(300);
-  local.animating = false;
-  state.phase = "end";
-  commit();
+  updateTokens(); renderPlayers();
+  if (local.online && local.isHost) {
+    broadcastAnim({ kind: "goJail", playerId: p.id, pos: 10 });
+  }
+  await sleep(350);
+  local.animating = false; local.movingPlayerId = null; state.phase = "end";
+  endLanding();
 }
 
 // ============================================================
-// 13. PROPERTY ACTIONS
+// 12. PROPERTY ACTIONS
 // ============================================================
 function hostBuyProp(p, propId) {
   const prop = PROPERTIES[propId];
-  if (p.money < prop.price) { state.pendingPrompt = null; closeModal(); state.phase = "end"; commit(); return; }
+  if (p.money < prop.price) { state.pendingPrompt = null; state.phase = "end"; endLanding(); return; }
   p.money -= prop.price;
   state.ownership[propId] = { owner: p.id, houses: 0, mortgaged: false };
   addLog(`✅ ${p.name} mua ${prop.name} giá $${prop.price}.`);
-  playSound("buy");
-  state.pendingPrompt = null;
-  closeModal();
+  playSound('buy');
+  state.pendingPrompt = null; closeModal();
   state.phase = "end";
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function hostSkipBuy(p) {
   addLog(`⏭️ ${p.name} bỏ qua cơ hội mua.`);
-  state.pendingPrompt = null;
-  closeModal();
+  state.pendingPrompt = null; closeModal();
   state.phase = "end";
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function hostBuild(p, propId) {
@@ -1380,18 +1290,20 @@ function hostBuild(p, propId) {
   p.money -= prop.houseCost;
   own.houses++;
   addLog(`🏗️ ${p.name} nâng cấp ${prop.name} → ${own.houses === 5 ? "Khách sạn 🏨" : own.houses + " nhà 🏠"}.`);
-  playSound("buy");
-  state.pendingPrompt = null;
-  closeModal();
+  playSound('buy');
+  state.pendingPrompt = null; closeModal();
   state.phase = "end";
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function hostSkipBuild(p) {
-  state.pendingPrompt = null;
-  closeModal();
+  state.pendingPrompt = null; closeModal();
   state.phase = "end";
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function hostMortgage(p, propId) {
@@ -1401,16 +1313,17 @@ function hostMortgage(p, propId) {
   own.mortgaged = true;
   p.money += prop.mortgage;
   addLog(`🏦 ${p.name} cầm cố ${prop.name} (+$${prop.mortgage}).`);
-  playSound("money");
-  renderPlayers();
-  updateOwnershipVisuals();
-  if (state.debt && state.debt.debtorId === p.id) {
-    if (p.money >= state.debt.amount) { hostResolveDebt(p); return; }
+  playSound('money');
+  renderPlayers(); updateOwnershipVisuals();
+  if (state.debt) {
     state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+    if (p.money >= state.debt.amount) hostResolveDebt(p);
   } else if (state.pendingPrompt?.type === "assets") {
     state.pendingPrompt = { type: "assets", playerId: p.id };
   }
-  commit();
+  if (local.online && local.isHost) broadcastState();
+  renderPendingPrompt();
+  saveState();
 }
 
 function hostUnmortgage(p, propId) {
@@ -1421,16 +1334,17 @@ function hostUnmortgage(p, propId) {
   own.mortgaged = false;
   p.money -= cost;
   addLog(`🏦 ${p.name} chuộc lại ${prop.name} (-$${cost}).`);
-  playSound("buy");
-  renderPlayers();
-  updateOwnershipVisuals();
-  if (state.debt && state.debt.debtorId === p.id) {
-    if (p.money >= state.debt.amount) { hostResolveDebt(p); return; }
+  playSound('buy');
+  renderPlayers(); updateOwnershipVisuals();
+  if (state.debt) {
     state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+    if (p.money >= state.debt.amount) hostResolveDebt(p);
   } else if (state.pendingPrompt?.type === "assets") {
     state.pendingPrompt = { type: "assets", playerId: p.id };
   }
-  commit();
+  if (local.online && local.isHost) broadcastState();
+  renderPendingPrompt();
+  saveState();
 }
 
 function hostSellHouse(p, propId) {
@@ -1441,16 +1355,17 @@ function hostSellHouse(p, propId) {
   own.houses--;
   p.money += sv;
   addLog(`🔨 ${p.name} bán 1 nhà tại ${prop.name} (+$${sv}).`);
-  playSound("money");
-  renderPlayers();
-  updateOwnershipVisuals();
-  if (state.debt && state.debt.debtorId === p.id) {
-    if (p.money >= state.debt.amount) { hostResolveDebt(p); return; }
+  playSound('money');
+  renderPlayers(); updateOwnershipVisuals();
+  if (state.debt) {
     state.pendingPrompt = { type: "debt", playerId: p.id, debt: state.debt };
+    if (p.money >= state.debt.amount) hostResolveDebt(p);
   } else if (state.pendingPrompt?.type === "assets") {
     state.pendingPrompt = { type: "assets", playerId: p.id };
   }
-  commit();
+  if (local.online && local.isHost) broadcastState();
+  renderPendingPrompt();
+  saveState();
 }
 
 function hostResolveDebt(debtor) {
@@ -1468,13 +1383,13 @@ function hostResolveDebt(debtor) {
   } else {
     addLog(`✅ ${debtor.name} trả nợ $${d.amount} cho Ngân hàng.`);
   }
-  playSound("money");
-  state.debt = null;
-  state.pendingPrompt = null;
-  closeModal();
+  playSound('money');
+  state.debt = null; state.pendingPrompt = null; closeModal();
   renderPlayers();
   state.phase = "end";
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function hostBankrupt(debtor) {
@@ -1492,100 +1407,88 @@ function hostBankrupt(debtor) {
     });
     addLog(`💀 ${debtor.name} phá sản! Tài sản về ngân hàng.`);
   }
-  debtor.money = 0;
-  debtor.bankrupt = true;
-  if (state.pendingPrompt && state.pendingPrompt.playerId === debtor.id) state.pendingPrompt = null;
-  if (state.debt && state.debt.debtorId === debtor.id) state.debt = null;
-  closeModal();
-  playSound("lose");
-  renderPlayers();
-  updateOwnershipVisuals();
-  updateTokens();
-  const w = getWinnerId();
-  if (w !== -1) { commit(); showGameOver(w); return; }
-  if (debtor.id === state.currentPlayer) hostEndTurn();
-  else commit();
+  debtor.money = 0; debtor.bankrupt = true;
+  debtor.disconnected = false; debtor.disconnectDeadline = null;
+  clearDisconnectTimer(debtor.id);
+  state.debt = null; state.pendingPrompt = null; closeModal();
+  playSound('lose');
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
+  checkGameOver();
 }
 
-function hostSurrender(p) {
+function hostSurrender(p, reasonText = "đã đầu hàng!") {
   Object.keys(state.ownership).forEach(pid => {
     if (state.ownership[pid].owner === p.id) delete state.ownership[pid];
   });
-  p.money = 0;
-  p.bankrupt = true;
-  p.disconnectedAt = null;
-  addLog(`🏳️ ${p.name} đã đầu hàng!`);
-  playSound("lose");
-  if (state.pendingPrompt && state.pendingPrompt.playerId === p.id) state.pendingPrompt = null;
-  if (state.debt && state.debt.debtorId === p.id) state.debt = null;
-  closeModal();
-  renderPlayers();
-  updateOwnershipVisuals();
-  updateTokens();
-  const w = getWinnerId();
-  if (w !== -1) { commit(); showGameOver(w); return; }
-  if (p.id === state.currentPlayer) hostEndTurn();
-  else commit();
-}
-
-function getWinnerId() {
-  const active = state.players.filter(p => !p.bankrupt);
-  if (active.length > 1) return -1;
-  if (active.length === 1) return active[0].id;
-  return -2;
-}
-
-function showGameOver(winnerId) {
-  if (local.gameOver) return;
-  local.gameOver = true;
-  let title, text;
-  if (winnerId === -2 || winnerId == null) { title = "💀 TẤT CẢ PHÁ SẢN"; text = "Không còn ai trụ lại!"; }
-  else {
-    const w = state.players[winnerId];
-    title = "🏆 KẾT THÚC";
-    text = `${w ? w.name : "?"} đã chiến thắng!`;
+  p.money = 0; p.bankrupt = true;
+  p.disconnected = false; p.disconnectDeadline = null;
+  clearDisconnectTimer(p.id);
+  if (local.online && p.id === local.myPlayerId) clearOnlineSession();
+  addLog(`🏳️ ${p.name} ${reasonText}`);
+  playSound('lose');
+  if (state.pendingPrompt && state.pendingPrompt.playerId === p.id) {
+    state.pendingPrompt = null;
+    closeModal();
   }
-  const myWin = winnerId === local.myPlayerId;
-  playSound(myWin ? "win" : "lose");
-  showModal(title, `<p style="font-size:1.1rem;text-align:center;"><strong>${text}</strong></p>`, [
-    { text: "Về Menu", cls: "btn-primary", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
-  ], "menu");
-  updateControls();
+  if (state.debt && state.debt.debtorId === p.id) {
+    state.debt = null;
+  }
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  checkGameOver();
+}
+
+function checkGameOver() {
+  const active = state.players.filter(x => !x.bankrupt);
+  if (active.length <= 1) {
+    const winner = active[0];
+    clearOnlineSession();
+    clearAllDisconnectTimers();
+    playSound('win');
+    showModal("🏆 KẾT THÚC", `<p style="font-size:1.1rem;"><strong>${winner ? winner.name + " đã chiến thắng!" : "Tất cả đều phá sản!"}</strong></p>`, [
+      { text: "Về Menu", cls: "btn-primary", onClick: () => { closeModal(); clearSave(); showMainMenu(); } }
+    ]);
+    if (local.online && local.isHost) broadcastState();
+  } else if (state.players[state.currentPlayer]?.bankrupt) {
+    hostEndTurn();
+  }
 }
 
 function hostEndTurn() {
-  if (local.gameOver) return;
-  if (getWinnerId() !== -1) return;
   let next = (state.currentPlayer + 1) % state.players.length;
   let safety = 0;
-  while (state.players[next].bankrupt && safety < state.players.length) {
-    next = (next + 1) % state.players.length;
-    safety++;
-  }
+  while (state.players[next].bankrupt && safety < state.players.length) { next = (next + 1) % state.players.length; safety++; }
+  const active = state.players.filter(x => !x.bankrupt);
+  if (active.length <= 1) { checkGameOver(); return; }
   state.currentPlayer = next;
   state.phase = "roll";
   state.diceRolled = false;
   state.pendingPrompt = null;
-  state.debt = null;
   state.targetPos = null;
   closeModal();
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function hostJailPay(p) {
   if (p.money < 50) return;
-  p.money -= 50;
-  p.inJail = false;
+  p.money -= 50; p.inJail = false;
   addLog(`🔓 ${p.name} nộp $50 để ra tù.`);
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function hostJailCard(p) {
   if (p.getOutFree <= 0) return;
-  p.getOutFree--;
-  p.inJail = false;
+  p.getOutFree--; p.inJail = false;
   addLog(`🎫 ${p.name} dùng thẻ Ra Tù.`);
-  commit();
+  renderAll();
+  if (local.online && local.isHost) broadcastState();
+  saveState();
 }
 
 function getRentValue(propId, diceTotal = 7, doubleRent = false) {
@@ -1614,9 +1517,9 @@ function getRentValue(propId, diceTotal = 7, doubleRent = false) {
 }
 
 // ============================================================
-// 14. MODAL
+// 13. MODAL
 // ============================================================
-function showModal(title, html, buttons = [], kind = "generic") {
+function showModal(title, html, buttons = []) {
   document.getElementById("modal-title").textContent = title;
   document.getElementById("modal-text").innerHTML = html;
   const act = document.getElementById("modal-actions");
@@ -1629,14 +1532,9 @@ function showModal(title, html, buttons = [], kind = "generic") {
     btn.onclick = b.onClick;
     act.appendChild(btn);
   });
-  local.modalKind = kind;
   document.getElementById("modal-overlay").classList.add("show");
 }
-
-function closeModal() {
-  document.getElementById("modal-overlay").classList.remove("show");
-  local.modalKind = null;
-}
+function closeModal() { document.getElementById("modal-overlay").classList.remove("show"); }
 
 function showPropertyInfo(idx) {
   if (state.pendingPrompt) return;
@@ -1654,23 +1552,12 @@ function showPropertyInfo(idx) {
     info += `<p>Thuê: 1 công ty = 4x, 2 công ty = 10x xúc xắc</p>`;
   }
   info += `<p><strong>${own ? `Chủ: ${state.players[own.owner].name} (${own.houses === 5 ? "KS" : own.houses + " nhà"}${own.mortgaged ? ", cầm cố" : ""})` : "Chưa có chủ"}</strong></p>`;
-  showModal(p.name, info, [{ text: "Đóng", cls: "btn-info", onClick: closeModal }], "info");
+  showModal(p.name, info, [{ text: "Đóng", cls: "btn-info", onClick: closeModal }]);
 }
 
 // ============================================================
-// 15. NETWORK (PEERJS) - FIXED v3
+// 14. ONLINE - PEERJS & RECONNECT (5 PHÚT)
 // ============================================================
-const PEER_CONFIG = {
-  debug: 1,
-  config: {
-    iceServers: [
-      { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" },
-      { urls: "stun:global.stun.twilio.com:3478" }
-    ]
-  }
-};
-
 function genRoomCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
@@ -1678,77 +1565,97 @@ function genRoomCode() {
   return code;
 }
 
+function clearDisconnectTimer(playerId) {
+  if (local.disconnectTimers[playerId]) {
+    clearTimeout(local.disconnectTimers[playerId]);
+    delete local.disconnectTimers[playerId];
+  }
+}
+
+function clearAllDisconnectTimers() {
+  Object.keys(local.disconnectTimers).forEach(pid => clearDisconnectTimer(pid));
+  if (local.disconnectInterval) {
+    clearInterval(local.disconnectInterval);
+    local.disconnectInterval = null;
+  }
+}
+
+function ensureDisconnectTicker() {
+  if (local.disconnectInterval) return;
+  local.disconnectInterval = setInterval(() => {
+    if (!local.online || !state.players.length) {
+      clearInterval(local.disconnectInterval);
+      local.disconnectInterval = null;
+      return;
+    }
+    const hasDisconnected = state.players.some(p => p.disconnected && !p.bankrupt);
+    if (!hasDisconnected) {
+      clearInterval(local.disconnectInterval);
+      local.disconnectInterval = null;
+      return;
+    }
+    renderPlayers();
+    const cur = state.players[state.currentPlayer];
+    if (cur && cur.disconnected && !cur.bankrupt) updateControls();
+  }, 1000);
+}
+
 function serializeState() {
   return {
-    started: state.started,
     players: state.players.map(p => ({
       id: p.id, name: p.name, color: p.color, money: p.money, pos: p.pos,
       inJail: p.inJail, jailTurns: p.jailTurns, getOutFree: p.getOutFree,
-      bankrupt: p.bankrupt, disconnectedAt: p.disconnectedAt || null
+      bankrupt: p.bankrupt, disconnected: !!p.disconnected,
+      disconnectDeadline: p.disconnectDeadline || null
     })),
-    currentPlayer: state.currentPlayer,
-    dice: state.dice,
-    diceRolled: state.diceRolled,
-    phase: state.phase,
-    ownership: state.ownership,
-    log: state.log.slice(0, 10),
-    debt: state.debt,
-    pendingPrompt: state.pendingPrompt,
-    targetPos: state.targetPos
+    currentPlayer: state.currentPlayer, dice: state.dice, diceRolled: state.diceRolled,
+    phase: state.phase, ownership: state.ownership,
+    chanceDeck: state.chanceDeck.map(c => c.id),
+    chestDeck: state.chestDeck.map(c => c.id),
+    log: state.log.slice(0, 30),
+    debt: state.debt, pendingPrompt: state.pendingPrompt,
+    targetPos: state.targetPos, gameStarted: !!state.gameStarted, isHost: local.isHost
   };
 }
 
 function deserializeState(s) {
-  const st = defaultState();
-  st.started = !!s.started;
-  st.players = (s.players || []).map(p => ({ ...p, disconnectedAt: p.disconnectedAt || null }));
-  st.currentPlayer = s.currentPlayer || 0;
-  st.dice = s.dice || [1, 1];
-  st.diceRolled = !!s.diceRolled;
-  st.phase = s.phase || "roll";
-  st.ownership = s.ownership || {};
-  st.log = s.log || [];
-  st.debt = s.debt || null;
-  st.pendingPrompt = s.pendingPrompt || null;
-  st.targetPos = s.targetPos || null;
+  const st = { ...defaultState(), ...s };
+  st.chanceDeck = s.chanceDeck.map(id => CHANCE_CARDS.find(c => c.id === id)).filter(Boolean);
+  st.chestDeck = s.chestDeck.map(id => CHEST_CARDS.find(c => c.id === id)).filter(Boolean);
   return st;
 }
 
-function netSend(msg) {
-  if (!local.isHost) return;
-  // FIX #2: Không check local.online - nếu isHost thì luôn gửi
-  // (local.online có thể false do peer error recoverable, không nên block)
-  local.connections.forEach(c => {
-    try {
-      if (c.conn && c.conn.open) c.conn.send(msg);
-    } catch (e) {}
-  });
+function broadcastState() {
+  if (!local.online || !local.isHost) return;
+  const msg = { type: "state", state: serializeState() };
+  local.connections.forEach(c => { try { if (c.conn && c.conn.open) c.conn.send(msg); } catch (e) {} });
 }
 
-function broadcastState() { netSend({ type: "state", state: serializeState() }); }
-function broadcastAnim(anim) { netSend({ type: "anim", anim }); }
-function broadcastMoveStep(id, pos) { netSend({ type: "moveStep", id, pos }); }
-function broadcastMoney(id, money) { netSend({ type: "money", id, money }); }
+function broadcastAnim(anim) {
+  if (!local.online || !local.isHost) return;
+  const msg = { type: "anim", anim };
+  local.connections.forEach(c => { try { if (c.conn && c.conn.open) c.conn.send(msg); } catch (e) {} });
+}
 
 function receiveState(msg) {
-  state = deserializeState(msg.state);
-  local.animating = false;
-  local.remoteAnim = null;
+  const incoming = deserializeState(msg.state);
+  if (local.animating) {
+    local.pendingState = incoming;
+    return;
+  }
+  state = incoming;
   renderAll();
-
-  if (local.modalKind === "info" && state.currentPlayer === local.myPlayerId) closeModal();
-
-  const active = state.players.filter(p => !p.bankrupt);
-  if (active.length <= 1 && !local.gameOver) {
-    const w = active.length === 1 ? active[0].id : -2;
-    showGameOver(w);
+  if (state.players.some(p => p.disconnected && !p.bankrupt)) {
+    ensureDisconnectTicker();
   }
 }
 
 function receiveAnim(anim) {
   if (anim.kind === "diceStart") {
-    playSound("dice");
-    local.remoteAnim = { type: "rolling", id: state.currentPlayer };
+    local.animating = true;
+    local.movingPlayerId = state.currentPlayer;
+    updateControls();
+    playSound('dice');
     const d1 = document.getElementById("die1"), d2 = document.getElementById("die2");
     if (d1) d1.classList.add("rolling");
     if (d2) d2.classList.add("rolling");
@@ -1758,622 +1665,318 @@ function receiveAnim(anim) {
         if (d2) d2.textContent = Math.floor(Math.random() * 6) + 1;
       }, i * 55);
     }
-    updateControls();
   } else if (anim.kind === "diceResult") {
     const d1 = document.getElementById("die1"), d2 = document.getElementById("die2");
     if (d1) { d1.classList.remove("rolling"); d1.textContent = anim.d1; }
     if (d2) { d2.classList.remove("rolling"); d2.textContent = anim.d2; }
-    playSound("diceResult");
-    local.remoteAnim = null;
-    updateControls();
-  }
-}
-
-function handleMoveStep(msg) {
-  const p = state.players[msg.id];
-  if (!p) return;
-  p.pos = msg.pos;
-  local.remoteAnim = { type: "moving", id: p.id };
-  updateTokens();
-  playSound("move");
-  updateControls();
-}
-
-function handleMoneyMsg(msg) {
-  const p = state.players[msg.id];
-  if (!p) return;
-  p.money = msg.money;
-  renderPlayers();
-  playSound("money");
-}
-
-// ---------- SAFE SEND WELCOME ----------
-function safeSendWelcome(conn, welcomeMsg) {
-  if (!conn) return false;
-  if (conn.open) {
-    try {
-      conn.send(welcomeMsg);
-      conn._pendingWelcome = null;
-      console.log("[Host] ✅ Welcome sent immediately");
-      return true;
-    } catch (e) {
-      console.error("[Host] send threw:", e);
+    state.dice = [anim.d1, anim.d2];
+    state.diceRolled = true;
+    playSound('diceResult');
+    if (state.players[state.currentPlayer]?.inJail && anim.d1 !== anim.d2) {
+      local.animating = false;
+      local.movingPlayerId = null;
+      if (local.pendingState) {
+        state = local.pendingState;
+        local.pendingState = null;
+        renderAll();
+      } else {
+        updateControls();
+      }
     }
+  } else if (anim.kind === "moveStep") {
+    local.animating = true;
+    local.movingPlayerId = anim.playerId;
+    const targetPlayer = state.players[anim.playerId];
+    if (targetPlayer) {
+      targetPlayer.pos = anim.pos;
+      if (typeof anim.money === "number") targetPlayer.money = anim.money;
+      updateTokens();
+      if (anim.passedGo) renderPlayers();
+      playSound('move');
+    }
+    updateControls();
+  } else if (anim.kind === "moveEnd") {
+    const targetPlayer = state.players[anim.playerId];
+    if (targetPlayer) {
+      targetPlayer.pos = anim.pos;
+      updateTokens();
+    }
+    setTimeout(() => {
+      local.animating = false;
+      local.movingPlayerId = null;
+      if (local.pendingState) {
+        state = local.pendingState;
+        local.pendingState = null;
+        renderAll();
+        if (state.players.some(p => p.disconnected && !p.bankrupt)) ensureDisconnectTicker();
+      } else {
+        updateControls();
+      }
+    }, 260);
+  } else if (anim.kind === "goJail") {
+    local.animating = true;
+    local.movingPlayerId = anim.playerId;
+    playSound('jail');
+    const targetPlayer = state.players[anim.playerId];
+    if (targetPlayer) {
+      targetPlayer.pos = 10;
+      targetPlayer.inJail = true;
+      updateTokens();
+      renderPlayers();
+    }
+    setTimeout(() => {
+      local.animating = false;
+      local.movingPlayerId = null;
+      if (local.pendingState) {
+        state = local.pendingState;
+        local.pendingState = null;
+        renderAll();
+      } else {
+        updateControls();
+      }
+    }, 320);
   }
-  conn._pendingWelcome = welcomeMsg;
-  console.log("[Host] ⏳ Welcome buffered");
-  return false;
 }
 
-function flushHostWelcome(conn) {
-  if (!conn || !conn._pendingWelcome) return false;
-  if (!conn.open) return false;
-  const msg = conn._pendingWelcome;
-  conn._pendingWelcome = null;
-  try {
-    conn.send(msg);
-    console.log("[Host] ✅ Welcome flushed");
-    return true;
-  } catch (e) {
-    conn._pendingWelcome = msg;
-    return false;
-  }
-}
-
-// ---------- CREATE ROOM ----------
 function createRoom(hostName) {
   if (typeof Peer === "undefined") { alert("Không tải được PeerJS. Cần internet."); return; }
-  if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
-
   const code = genRoomCode();
   local.roomCode = code;
   local.isHost = true;
   local.online = true;
-  local.disconnected = false;
-  local.gameOver = false;
-  local.modalKind = null;
-  local.animating = false;
-  local.remoteAnim = null;
-  local.connections = [];
-  local.currentJoinCode = null;
+  local.myName = hostName;
   local.myPeerId = "ctp-" + code;
-
-  showModal("🏠 Đang tạo phòng...", `<p>Vui lòng chờ...</p>
-    <div class="conn-status">⏳ Đang kết nối máy chủ PeerJS...<br>Mã dự kiến: <b>${code}</b></div>`, [], "menu");
-
-  console.log("[Host] Creating peer:", local.myPeerId);
-
-  const peer = new Peer(local.myPeerId, PEER_CONFIG);
+  const peer = new Peer(local.myPeerId, { debug: 1 });
   local.peer = peer;
 
-  let peerOpened = false;
-  const openTimer = setTimeout(() => {
-    if (!peerOpened) {
-      showModal("⏱️ Quá Thời Gian",
-        `<p>Không kết nối được máy chủ PeerJS (15s).</p>
-         <div class="conn-status">ID: ${local.myPeerId}</div>`,
-        [
-          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); createRoom(hostName); } },
-          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
-        ], "reconnect");
-    }
-  }, 15000);
-
-  peer.on("open", (assignedId) => {
-    peerOpened = true;
-    clearTimeout(openTimer);
-    console.log("[Host] Peer opened:", assignedId);
+  peer.on("open", id => {
     local.myPlayerId = 0;
     state = defaultState();
     state.players.push({
       id: 0, name: hostName, color: PLAYER_COLORS[0], money: 200, pos: 0,
-      inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false, disconnectedAt: null
+      inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false,
+      disconnected: false, disconnectDeadline: null
     });
-    renderBoard();
-    renderAll();
+    renderBoard(); renderPlayers();
     updateOnlineInfo();
-    setTimeout(() => showWaitingModal(), 300);
+    showWaitingModal();
   });
 
   peer.on("connection", conn => {
-    console.log("[Host] Connection from:", conn.peer, "meta:", JSON.stringify(conn.metadata));
-    conn._pendingWelcome = null;
-    conn._metadataProcessed = false;
-    conn._replaced = false;  // FIX #1: flag for upgrade path
-
-    // Register handlers FIRST
-    conn.on("open", () => {
-      console.log("[Host] conn.open:", conn.peer);
-      flushHostWelcome(conn);
-    });
-
-    conn.on("data", data => {
-      console.log("[Host] data:", data.type, "from", conn.peer);
-      if ((data.type === "join" || data.type === "reconnect") && conn._metadataProcessed) {
-        // Already processed via metadata - flush welcome if pending
-        if (conn._pendingWelcome) flushHostWelcome(conn);
-        return;
-      }
-      handleHostData(conn, data);
-    });
-
-    conn.on("error", err => {
-      console.error("[Host] conn error:", err);
-    });
-
+    conn.on("data", data => handleHostData(conn, data));
     conn.on("close", () => {
-      console.log("[Host] conn.close:", conn.peer);
-      // FIX #1: Skip disconnect logic if this conn was replaced
-      if (conn._replaced) {
-        console.log("[Host] Ignoring close for replaced conn");
-        return;
-      }
       const idx = local.connections.findIndex(c => c.conn === conn);
       if (idx >= 0) {
-        const c = local.connections[idx];
+        const entry = local.connections[idx];
+        const player = state.players[entry.playerId];
         local.connections.splice(idx, 1);
-        const player = state.players[c.playerId];
+
+        if (!state.gameStarted) {
+          if (player) {
+            addLog(`🚪 ${player.name} đã rời phòng chờ.`);
+            state.players = state.players.filter(pl => pl.id !== entry.playerId);
+            state.players.forEach((pl, i) => { pl.id = i; pl.color = PLAYER_COLORS[i]; });
+            local.connections.forEach(c => {
+              const found = state.players.find(pl => pl.name === c.name);
+              if (found) c.playerId = found.id;
+            });
+            renderPlayers();
+            broadcastState();
+            showWaitingModal();
+          }
+          return;
+        }
+
         if (player && !player.bankrupt) {
-          player.disconnectedAt = Date.now();
-          addLog(`⚠️ ${player.name} mất kết nối. Đợi kết nối lại (tối đa 5 phút)...`);
+          player.disconnected = true;
+          player.disconnectDeadline = Date.now() + RECONNECT_TIMEOUT_MS;
+          addLog(`🔌 ${player.name} mất kết nối! Chờ tối đa 5 phút để vào lại...`);
+          ensureDisconnectTicker();
           renderPlayers();
           updateControls();
           broadcastState();
+
+          clearDisconnectTimer(player.id);
+          local.disconnectTimers[player.id] = setTimeout(() => {
+            delete local.disconnectTimers[player.id];
+            const pl = state.players[player.id];
+            if (pl && pl.disconnected && !pl.bankrupt) {
+              hostSurrender(pl, "quá 5 phút mất kết nối, tự động đầu hàng!");
+            }
+          }, RECONNECT_TIMEOUT_MS);
         }
       }
     });
-
-    // Process metadata async
-    const meta = conn.metadata || {};
-    if (meta.type === "join" || meta.type === "reconnect") {
-      setTimeout(() => {
-        if (conn._metadataProcessed) return;
-        conn._metadataProcessed = true;
-        handleHostData(conn, {
-          type: meta.type,
-          name: meta.name || "Player",
-          peerId: conn.peer,
-          token: meta.token
-        });
-      }, 0);
-    }
   });
 
   peer.on("error", err => {
-    console.error("[Host] Peer error:", err);
-    clearTimeout(openTimer);
-
-    // FIX #2: Recoverable errors - PeerJS handles auto-recovery
-    // DO NOT nuke local.online!
-    const recoverable = ["network", "disconnected", "socket-error", "socket-closed", "webrtc", "serialization"];
-    if (recoverable.includes(err.type)) {
-      console.warn("[Host] Recoverable peer error:", err.type, "- continuing");
-      return;
-    }
-
-    // Fatal errors
-    if (err.type === "unavailable-id") {
-      showModal("❌ Mã Phòng Trùng",
-        `<p>Mã phòng bị trùng. Vui lòng thử tạo lại.</p>`,
-        [
-          { text: "🔄 Tạo Lại", cls: "btn-primary", onClick: () => { closeModal(); createRoom(hostName); } },
-          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
-        ], "reconnect");
-    } else {
-      showModal("❌ Lỗi Kết Nối",
-        `<p>Không thể tạo phòng.</p>
-         <div class="conn-status">Lỗi: ${err.type}<br>${err.message || ""}</div>`,
-        [
-          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); createRoom(hostName); } },
-          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
-        ], "reconnect");
-    }
-    local.online = false;
-    local.isHost = true;
+    console.error("Peer error:", err);
+    if (err.type === "unavailable-id") alert("Mã phòng bị trùng, vui lòng tạo lại.");
+    else alert("Lỗi kết nối: " + err.type);
   });
 }
 
 function handleHostData(conn, data) {
-  if (data.type === "reconnect") {
-    const player = state.players.find(p => p.reconnectToken === data.token && !p.bankrupt);
-    if (!player) {
-      try { conn.send({ type: "reject", reason: "Phiên đã hết hạn hoặc đã bị loại." }); } catch (e) {}
-      try { conn.close(); } catch (e) {}
-      return;
-    }
-    const oldIdx = local.connections.findIndex(c => c.playerId === player.id);
-    if (oldIdx >= 0) {
-      const oldConn = local.connections[oldIdx].conn;
-      oldConn._replaced = true;  // FIX #1
-      try { oldConn.close(); } catch (e) {}
-      local.connections.splice(oldIdx, 1);
-    }
-    local.connections.push({ conn, playerId: player.id, peerId: data.peerId });
-    player.disconnectedAt = null;  // FIX #3: reset
-    conn._metadataProcessed = true;
-
-    const welcomeMsg = { type: "welcome", playerId: player.id, state: serializeState(), token: data.token };
-    safeSendWelcome(conn, welcomeMsg);
-
-    addLog(`✅ ${player.name} đã kết nối lại!`);
-    broadcastState();
-    renderPlayers();
-    updateControls();
-    return;
-  }
-
   if (data.type === "join") {
-    const existingByPeer = local.connections.find(c => c.peerId === data.peerId);
-    if (existingByPeer && existingByPeer.conn === conn) {
-      // Same conn - already processed
-      if (conn._pendingWelcome) flushHostWelcome(conn);
+    const cleanName = (data.name || "").trim();
+    const reconnectPlayer = state.players.find(pl =>
+      !pl.bankrupt &&
+      pl.disconnected &&
+      ((typeof data.reconnectPlayerId === "number" && pl.id === data.reconnectPlayerId) ||
+       (cleanName && pl.name.toLowerCase() === cleanName.toLowerCase()))
+    );
+
+    if (reconnectPlayer) {
+      clearDisconnectTimer(reconnectPlayer.id);
+      reconnectPlayer.disconnected = false;
+      reconnectPlayer.disconnectDeadline = null;
+      local.connections = local.connections.filter(c => c.playerId !== reconnectPlayer.id);
+      local.connections.push({ conn, playerId: reconnectPlayer.id, peerId: data.peerId, name: reconnectPlayer.name });
+
+      conn.send({ type: "welcome", playerId: reconnectPlayer.id, reconnected: true, state: serializeState() });
+      addLog(`🔄 ${reconnectPlayer.name} đã kết nối lại ván chơi!`);
+      renderPlayers();
+      updateControls();
+      renderPendingPrompt();
+      broadcastState();
       return;
     }
-    if (existingByPeer && existingByPeer.conn !== conn) {
-      // Upgrade path
-      const player = state.players[existingByPeer.playerId];
-      if (player && !player.bankrupt) {
-        console.log("[Host] Upgrade path for", player.name);
-        // FIX #1: Mark old conn as replaced BEFORE close so close handler skips
-        existingByPeer.conn._replaced = true;
-        try { existingByPeer.conn.close(); } catch (e) {}
-        const idx = local.connections.indexOf(existingByPeer);
-        if (idx >= 0) local.connections.splice(idx, 1);
-        local.connections.push({ conn, playerId: player.id, peerId: data.peerId });
-        conn._metadataProcessed = true;
-        player.disconnectedAt = null;  // FIX #3: reset disconnected flag
-        const welcomeMsg = { type: "welcome", playerId: player.id, state: serializeState(), token: player.reconnectToken };
-        safeSendWelcome(conn, welcomeMsg);
-        return;
-      }
-    }
-    if (state.started) {
-      try { conn.send({ type: "reject", reason: "Ván đã bắt đầu." }); } catch (e) {}
-      try { conn.close(); } catch (e) {}
-      return;
+
+    if (state.gameStarted) {
+      conn.send({ type: "reject", reason: "Ván đã bắt đầu. Nếu bạn bị mất kết nối, hãy nhập đúng tên cũ để vào lại." });
+      conn.close(); return;
     }
     if (state.players.length >= 4) {
-      try { conn.send({ type: "reject", reason: "Phòng đã đủ người (tối đa 4)." }); } catch (e) {}
-      try { conn.close(); } catch (e) {}
-      return;
+      conn.send({ type: "reject", reason: "Phòng đã đủ người (tối đa 4)." });
+      conn.close(); return;
     }
     const newId = state.players.length;
-    const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const playerName = cleanName || `Người ${newId + 1}`;
     const newPlayer = {
-      id: newId, name: data.name || `Người ${newId + 1}`,
+      id: newId, name: playerName,
       color: PLAYER_COLORS[newId], money: 200, pos: 0,
       inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false,
-      disconnectedAt: null, reconnectToken: token
+      disconnected: false, disconnectDeadline: null
     };
     state.players.push(newPlayer);
-    local.connections.push({ conn, playerId: newId, peerId: data.peerId });
-    conn._metadataProcessed = true;
-
-    const welcomeMsg = { type: "welcome", playerId: newId, state: serializeState(), token };
-    safeSendWelcome(conn, welcomeMsg);
-
+    local.connections.push({ conn, playerId: newId, peerId: data.peerId, name: playerName });
+    conn.send({ type: "welcome", playerId: newId, state: serializeState() });
     addLog(`✅ ${newPlayer.name} đã vào phòng.`);
     broadcastState();
     renderPlayers();
-    updateControls();
-    if (!state.started) showWaitingModal();
-    return;
-  }
-
-  if (data.type === "action") {
+    if (state.players.length >= 2) showWaitingModal();
+  } else if (data.type === "action") {
     const c = local.connections.find(c => c.conn === conn);
     if (!c) return;
-
     if (data.kind === "surrender") {
-      const p = state.players[c.playerId];
-      if (p && !p.bankrupt && !local.gameOver) hostSurrender(p);
+      const targetP = state.players[c.playerId];
+      if (targetP && !targetP.bankrupt) hostSurrender(targetP);
       return;
     }
     if (c.playerId !== state.currentPlayer) {
-      try { conn.send({ type: "error", msg: "Không phải lượt của bạn." }); } catch (e) {}
+      conn.send({ type: "error", msg: "Không phải lượt của bạn." });
       return;
     }
     runAction(data.kind, data.data || {});
   }
 }
 
-// ---------- JOIN ROOM ----------
-function joinRoom(code, myName, isReconnect = false) {
+function joinRoom(code, myName, reconnectPlayerId = null) {
   if (typeof Peer === "undefined") { alert("Không tải được PeerJS. Cần internet."); return; }
-  if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
-
-  code = (code || "").toUpperCase().trim();
+  const cleanCode = code.toUpperCase();
   local.isHost = false;
   local.online = true;
-  local.disconnected = true;
-  local.gameOver = false;
-  local.animating = false;
-  local.remoteAnim = null;
-  local.modalKind = null;
-  local.currentJoinCode = code;
-  local.currentJoinName = myName;
-  local.isReconnectAttempt = isReconnect;
-  local.connections = [];
-  local.hostConn = null;
-  local.currentConn = null;
-  local.welcomeReceived = false;
+  local.roomCode = cleanCode;
+  local.myName = myName;
+  if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
 
-  const targetPeerId = "ctp-" + code;
-  console.log("[Client] Join room. Target:", targetPeerId, "isReconnect:", isReconnect);
-
-  showModal("🔗 Đang kết nối...",
-    `<p>Đang vào phòng <strong>#${code}</strong>...</p>
-     <div class="conn-status" id="join-status">⏳ Bước 1/3: Kết nối máy chủ PeerJS...</div>`, [], "menu");
-
-  function updateJoinStatus(html) {
-    const el = document.getElementById("join-status");
-    if (el) el.innerHTML = html;
-  }
-
-  const peer = new Peer(undefined, PEER_CONFIG);
+  const peer = new Peer(undefined, { debug: 1 });
   local.peer = peer;
 
-  let peerOpened = false;
-  let connectAttempts = 0;
-  const MAX_ATTEMPTS = 5;
-  let connTimer = null;
-  let retryScheduled = false;
-
-  const openTimer = setTimeout(() => {
-    if (!peerOpened && local.online && !local.isHost) {
-      console.error("[Client] Peer open timeout");
-      showConnectError("peer-open-timeout");
-    }
-  }, 15000);
-
-  function showConnectError(errType) {
-    console.error("[Client] Error:", errType);
-    const errDesc = {
-      "peer-open-timeout": "Không kết nối được máy chủ PeerJS (15s)",
-      "peer-unavailable": "Không tìm thấy host",
-      "conn-timeout": "Kết nối với host bị quá thời gian",
-      "no-welcome": "Host không phản hồi"
-    }[errType] || errType;
-
-    const targetId = "ctp-" + code;
-    if (isReconnect) {
-      showModal("🔌 Không Kết Nối Được",
-        `<p>Không kết nối lại được phòng <strong>#${code}</strong>.</p>
-         <div class="conn-status">Lỗi: ${errDesc}<br>Host: ${targetId}<br>Lần thử: ${connectAttempts}/${MAX_ATTEMPTS}</div>`,
-        [
-          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, true); } },
-          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
-        ], "reconnect");
-    } else {
-      showModal("❌ Không Kết Nối Được",
-        `<p>Không vào được phòng <strong>#${code}</strong>.</p>
-         <div class="conn-status">Lỗi: ${errDesc}<br>Host: ${targetId}<br>Lần thử: ${connectAttempts}/${MAX_ATTEMPTS}</div>
-         <p style="font-size:0.82rem;background:#fff3cd;padding:8px;border-radius:4px;margin-top:8px;">
-           💡 <strong>Kiểm tra:</strong><br>
-           • Host đã tạo phòng chưa?<br>
-           • Mã phòng đúng 6 ký tự?<br>
-           • Cả 2 đều có internet?<br>
-           • Thử WiFi/4G khác
-         </p>`,
-        [
-          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, false); } },
-          { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
-        ], "reconnect");
-    }
-  }
-
-  function scheduleRetry() {
-    if (retryScheduled) return;
-    if (local.welcomeReceived) return;
-    if (connectAttempts >= MAX_ATTEMPTS) {
-      showConnectError("peer-unavailable");
-      return;
-    }
-    retryScheduled = true;
-    if (connTimer) { clearTimeout(connTimer); connTimer = null; }
-    console.log(`[Client] Retry scheduled (${connectAttempts}/${MAX_ATTEMPTS})`);
-    setTimeout(() => {
-      retryScheduled = false;
-      if (local.online && !local.isHost && local.peer === peer && !local.welcomeReceived) {
-        attemptConnect();
-      }
-    }, 1500);
-  }
-
-  function attemptConnect() {
-    if (!local.online || local.isHost || local.peer !== peer) return;
-    if (local.welcomeReceived) return;
-
-    if (local.currentConn) {
-      try { local.currentConn.close(); } catch (e) {}
-      local.currentConn = null;
-    }
-
-    connectAttempts++;
-    console.log(`[Client] Attempt ${connectAttempts}/${MAX_ATTEMPTS} → ${targetPeerId}`);
-    updateJoinStatus(
-      `🔄 Bước 2/3: Kết nối host...<br>
-       Lần thử: ${connectAttempts}/${MAX_ATTEMPTS}<br>
-       Target: ${targetPeerId}`
-    );
-
-    if (connTimer) clearTimeout(connTimer);
-
-    let conn;
-    try {
-      conn = peer.connect(targetPeerId, {
-        reliable: true,
-        metadata: {
-          type: isReconnect ? "reconnect" : "join",
-          name: myName,
-          token: isReconnect ? (localStorage.getItem(SESSION_PREFIX + code) || "") : undefined
-        }
-      });
-    } catch (e) {
-      console.error("[Client] peer.connect threw:", e);
-      scheduleRetry();
-      return;
-    }
-
-    local.currentConn = conn;
+  peer.on("open", id => {
+    local.myPeerId = id;
+    const conn = peer.connect("ctp-" + cleanCode, { reliable: true });
     local.hostConn = conn;
-    let connOpened = false;
-
-    connTimer = setTimeout(() => {
-      if (!connOpened && !local.welcomeReceived && local.online && !local.isHost) {
-        console.log(`[Client] Conn timeout (attempt ${connectAttempts})`);
-        try { conn.close(); } catch (e) {}
-        scheduleRetry();
-      }
-    }, 10000);
 
     conn.on("open", () => {
-      connOpened = true;
-      clearTimeout(connTimer);
-      console.log("[Client] ✅ conn.open");
-
-      updateJoinStatus(`✅ Bước 2/3: Đã kết nối! Chờ phản hồi host...`);
-
-      // Backup: send join via data channel too
-      try {
-        conn.send({
-          type: isReconnect ? "reconnect" : "join",
-          name: myName,
-          peerId: local.myPeerId,
-          token: isReconnect ? (localStorage.getItem(SESSION_PREFIX + code) || "") : undefined
-        });
-      } catch (e) {}
-
-      // Wait for welcome (8s)
-      setTimeout(() => {
-        if (!local.welcomeReceived && local.online && !local.isHost && local.currentConn === conn) {
-          console.warn("[Client] No welcome in 8s, retry...");
-          try { conn.close(); } catch (e) {}
-          scheduleRetry();
-        }
-      }, 8000);
+      conn.send({ type: "join", name: myName, peerId: id, reconnectPlayerId });
     });
-
-    conn.on("data", data => {
-      console.log("[Client] data:", data.type);
-      handleClientData(data);
-    });
-
-    conn.on("error", err => {
-      console.error("[Client] conn error:", err);
-      clearTimeout(connTimer);
-      if (!connOpened && !local.welcomeReceived && local.online && !local.isHost) {
-        try { conn.close(); } catch (e) {}
-        scheduleRetry();
-      }
-    });
-
+    conn.on("data", data => handleClientData(data));
     conn.on("close", () => {
-      clearTimeout(connTimer);
-      console.log("[Client] conn.close");
-      if (local.welcomeReceived) {
-        // Was connected - show reconnect
-        if (local.online && !local.isHost && !local.disconnected && local.currentConn === conn) {
-          local.disconnected = true;
-          local.animating = false;
-          local.remoteAnim = null;
-          updateControls();
-          const token = localStorage.getItem(SESSION_PREFIX + code);
-          if (token) {
-            showModal("🔌 Mất Kết Nối",
-              `<p>Mất kết nối với host.</p>
-               <p>Thử kết nối lại phòng <strong>#${code}</strong>?</p>`,
-              [
-                { text: "🔄 Kết Nối Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(code, myName, true); } },
-                { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: false, clearSave: false }); } }
-              ], "reconnect");
-          }
-        }
+      if (!local.online) return;
+      const savedSess = loadOnlineSession();
+      local.animating = false;
+      local.movingPlayerId = null;
+      local.pendingState = null;
+
+      if (savedSess && savedSess.roomCode) {
+        showModal("🔌 Mất Kết Nối",
+          `<p>Bạn đã bị ngắt kết nối khỏi phòng <strong>#${savedSess.roomCode}</strong>.</p>
+           <p style="font-size:0.85rem;color:#555;">Phòng sẽ giữ chỗ tối đa 5 phút để bạn quay lại ván chơi.</p>`,
+          [
+            { text: "🔄 Kết Nối Lại", cls: "btn-primary", onClick: () => {
+              closeModal();
+              joinRoom(savedSess.roomCode, savedSess.name, savedSess.playerId);
+            }},
+            { text: "🚪 Về Menu", cls: "btn-danger", onClick: () => {
+              clearOnlineSession();
+              closeModal();
+              showMainMenu();
+            }}
+          ]);
+      } else {
+        alert("Mất kết nối với chủ phòng!");
+        local.online = false; local.isHost = true;
+        showMainMenu();
       }
     });
-  }
-
-  peer.on("open", id => {
-    peerOpened = true;
-    clearTimeout(openTimer);
-    local.myPeerId = id;
-    console.log("[Client] Peer opened:", id);
-    updateJoinStatus(`✅ Bước 1/3: Đã kết nối máy chủ<br>⏳ Bước 2/3: Đang tìm host...`);
-    setTimeout(() => attemptConnect(), 300);
   });
 
   peer.on("error", err => {
-    console.error("[Client] Peer error:", err);
-
-    // FIX #2: Recoverable - don't show error
-    const recoverable = ["network", "disconnected", "socket-error", "socket-closed", "webrtc", "serialization"];
-    if (recoverable.includes(err.type)) {
-      console.warn("[Client] Recoverable error:", err.type);
-      return;
-    }
-
-    if (err.type === "peer-unavailable") {
-      if (local.online && !local.isHost && local.peer === peer && !local.welcomeReceived) {
-        scheduleRetry();
-      }
-      return;
-    }
-
-    clearTimeout(openTimer);
-    if (connTimer) clearTimeout(connTimer);
-
-    if (local.peer === peer && local.online && !local.isHost && !local.welcomeReceived) {
-      showConnectError(err.type);
+    console.error("Peer error:", err);
+    const savedSess = loadOnlineSession();
+    if (savedSess && savedSess.roomCode) {
+      showModal("⚠️ Không Thể Kết Nối",
+        `<p>Chưa thể kết nối lại phòng <strong>#${savedSess.roomCode}</strong> (${err.type}).</p>`,
+        [
+          { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => {
+            closeModal();
+            joinRoom(savedSess.roomCode, savedSess.name, savedSess.playerId);
+          }},
+          { text: "🚪 Về Menu", cls: "btn-danger", onClick: () => {
+            clearOnlineSession();
+            closeModal();
+            showMainMenu();
+          }}
+        ]);
+    } else {
+      alert("Không thể kết nối đến phòng. Kiểm tra mã phòng và internet.");
+      local.online = false; local.isHost = true;
+      showMainMenu();
     }
   });
 }
 
 function handleClientData(data) {
   if (data.type === "welcome") {
-    console.log("[Client] 🎉 WELCOME playerId:", data.playerId);
-    local.welcomeReceived = true;
     local.myPlayerId = data.playerId;
-    local.online = true;
-    local.isHost = false;
-    local.disconnected = false;
-    local.isReconnectAttempt = false;
     local.animating = false;
-    local.remoteAnim = null;
-
+    local.movingPlayerId = null;
+    local.pendingState = null;
+    saveOnlineSession();
     state = deserializeState(data.state);
     closeModal();
-    renderBoard();
-    renderAll();
-    updateOnlineInfo();
-
-    if (data.token && local.currentJoinCode) {
-      localStorage.setItem(SESSION_PREFIX + local.currentJoinCode.toUpperCase(), data.token);
-      localStorage.setItem(LAST_ROOM_KEY, JSON.stringify({ code: local.currentJoinCode, name: local.currentJoinName }));
-    }
-
-    const active = state.players.filter(p => !p.bankrupt);
-    if (active.length <= 1 && state.started && !local.gameOver) {
-      showGameOver(active.length === 1 ? active[0].id : -2);
-    }
-    return;
-  }
-  if (data.type === "state") {
+    renderBoard(); renderPlayers(); updateDiceDisplay(); updateOnlineInfo(); updateControls(); renderPendingPrompt();
+    if (state.players.some(p => p.disconnected && !p.bankrupt)) ensureDisconnectTicker();
+  } else if (data.type === "state") {
     receiveState(data);
   } else if (data.type === "anim") {
     receiveAnim(data.anim);
-  } else if (data.type === "moveStep") {
-    handleMoveStep(data);
-  } else if (data.type === "money") {
-    handleMoneyMsg(data);
   } else if (data.type === "reject") {
-    if (local.currentJoinCode) localStorage.removeItem(SESSION_PREFIX + local.currentJoinCode.toUpperCase());
-    localStorage.removeItem(LAST_ROOM_KEY);
-    showModal("❌ Bị Từ Chối",
-      `<p><strong>${data.reason}</strong></p>`,
-      [
-        { text: "Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(local.currentJoinCode, local.currentJoinName, false); } },
-        { text: "Về Menu", cls: "btn-danger", onClick: () => { closeModal(); local.disconnected = false; showMainMenu({ clearSession: true, clearSave: false }); } }
-      ], "reconnect");
+    clearOnlineSession();
+    alert("Bị từ chối: " + data.reason);
+    local.online = false; local.isHost = true;
+    showMainMenu();
   } else if (data.type === "error") {
     addLog("⚠️ " + data.msg);
   }
@@ -2384,75 +1987,42 @@ function updateOnlineInfo() {
   if (!el) return;
   if (!local.online) { el.innerHTML = ""; return; }
   if (local.isHost) el.innerHTML = `<span class="online-badge host">🏠 HOST · #${local.roomCode}</span>`;
-  else el.innerHTML = `<span class="online-badge client">👤 #${local.myPlayerId + 1}</span>`;
+  else el.innerHTML = `<span class="online-badge client">👤 #${local.myPlayerId + 1} · #${local.roomCode}</span>`;
 }
 
 // ============================================================
-// 16. LOBBY
+// 15. LOBBY
 // ============================================================
-function resetLocalForMenu() {
+function showMainMenu(keepOfflineSave = false) {
+  if (!keepOfflineSave) clearSave();
+  clearOnlineSession();
+  clearAllDisconnectTimers();
   state = defaultState();
-  local.isHost = true;
-  local.myPlayerId = 0;
-  local.online = false;
-  local.roomCode = null;
-  local.connections = [];
-  local.hostConn = null;
-  local.currentConn = null;
-  local.disconnected = false;
-  local.gameOver = false;
-  local.animating = false;
-  local.remoteAnim = null;
-  local.modalKind = null;
-  local.currentJoinCode = null;
-  local.currentJoinName = null;
-  local.isReconnectAttempt = false;
-  local.welcomeReceived = false;
+  local.myPlayerId = 0; local.online = false; local.isHost = true;
+  local.connections = []; local.hostConn = null; local.roomCode = null;
+  local.animating = false; local.movingPlayerId = null; local.pendingState = null;
   if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
-  lastPromptSig = null;
-  lastPromptSoundKey = null;
   document.getElementById("players-list").innerHTML = "";
   document.getElementById("log-box").innerHTML = "";
   document.getElementById("online-info").innerHTML = "";
   document.getElementById("board").innerHTML = "";
-  const smb = document.getElementById("save-menu-btn");
-  if (smb) smb.style.display = "none";
+  updateHeaderButtons();
   updateControls();
-}
 
-function showMainMenu(opts = {}) {
-  const { clearSession = true, clearSave: doClearSave = false } = opts;
-  if (clearSession) clearAllSessions();
-  if (doClearSave) clearSave();
-  resetLocalForMenu();
-  const hasSave = !!localStorage.getItem(SAVE_KEY);
-  const buttons = [];
-  if (hasSave) {
-    buttons.push({ text: "▶️ Tiếp Tục Ván Đã Lưu", cls: "btn-warning", onClick: () => {
-      closeModal();
-      if (loadState()) resumeOffline();
-      else showMainMenu({ clearSession: false, clearSave: false });
+  const hasSavedOffline = !!localStorage.getItem(SAVE_KEY);
+  const menuButtons = [];
+  if (hasSavedOffline) {
+    menuButtons.push({ text: "▶️ Tiếp Tục Offline", cls: "btn-warning", onClick: () => {
+      if (loadState()) { closeModal(); resumeOffline(); }
     }});
   }
-  buttons.push({ text: "🎯 Chơi Offline", cls: "btn-primary", onClick: () => { closeModal(); showOfflineNameModal(); } });
-  buttons.push({ text: "🏠 Tạo Phòng Online", cls: "btn-purple", onClick: () => { closeModal(); showCreateRoomModal(); } });
-  buttons.push({ text: "🔗 Vào Phòng Online", cls: "btn-info", onClick: () => { closeModal(); showJoinRoomModal(); } });
-  showModal("🎮 CỜ TỶ PHÚ", `<p>Chọn chế độ chơi:</p>`, buttons, "menu");
-}
-
-function showMainMenuWithSave() {
-  saveState();
-  resetLocalForMenu();
-  showModal("🎮 CỜ TỶ PHÚ", `<p>Tiến trình đã được lưu.</p>`, [
-    { text: "▶️ Tiếp Tục Ván Đã Lưu", cls: "btn-warning", onClick: () => {
-      closeModal();
-      if (loadState()) resumeOffline();
-      else showMainMenu({ clearSession: true, clearSave: false });
-    }},
-    { text: "🎯 Chơi Offline Mới", cls: "btn-primary", onClick: () => { closeModal(); showOfflineNameModal(); } },
+  menuButtons.push(
+    { text: "🎯 Chơi Offline", cls: "btn-primary", onClick: () => { closeModal(); showOfflineNameModal(); } },
     { text: "🏠 Tạo Phòng Online", cls: "btn-purple", onClick: () => { closeModal(); showCreateRoomModal(); } },
     { text: "🔗 Vào Phòng Online", cls: "btn-info", onClick: () => { closeModal(); showJoinRoomModal(); } }
-  ], "menu");
+  );
+
+  showModal("🎮 CỜ TỶ PHÚ", `<p>Chọn chế độ chơi:</p>`, menuButtons);
 }
 
 function showOfflineNameModal() {
@@ -2460,7 +2030,7 @@ function showOfflineNameModal() {
     { text: "2 Người", cls: "btn-primary", onClick: () => { closeModal(); showNameModal(2); } },
     { text: "3 Người", cls: "btn-info", onClick: () => { closeModal(); showNameModal(3); } },
     { text: "4 Người", cls: "btn-warning", onClick: () => { closeModal(); showNameModal(4); } }
-  ], "menu");
+  ]);
 }
 
 function showNameModal(count) {
@@ -2477,11 +2047,10 @@ function showNameModal(count) {
     { text: "Bắt Đầu", cls: "btn-primary", onClick: () => {
       const names = [];
       for (let i = 0; i < count; i++) names.push((document.getElementById(`pname-${i}`)?.value || "").trim() || PLAYER_DEFAULTS[i]);
-      closeModal();
-      initGame(count, names);
+      closeModal(); initGame(count, names, false);
     }},
     { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showOfflineNameModal(); } }
-  ], "menu");
+  ]);
 }
 
 function showCreateRoomModal() {
@@ -2490,209 +2059,137 @@ function showCreateRoomModal() {
     [
       { text: "Tạo Phòng", cls: "btn-primary", onClick: () => {
         const name = (document.getElementById("host-name")?.value || "").trim() || "Host";
-        closeModal();
-        createRoom(name);
+        closeModal(); createRoom(name);
       }},
-      { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
-    ], "menu");
+      { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu(true); } }
+    ]);
 }
 
 function showWaitingModal() {
   const code = local.roomCode;
   const playerCount = state.players.length;
-  let html = `<p>Chia sẻ mã phòng:</p>
+  let html = `<p>Chia sẻ mã phòng cho bạn bè:</p>
     <div class="room-code">${code}</div>
-    <p style="text-align:center;font-size:0.85rem;">Người chơi: <strong>${playerCount}</strong> / 4</p>
-    <div class="conn-status">✅ PeerJS đã đăng ký<br>Host: ctp-${code}<br>Chờ người chơi khác...</div>`;
+    <p style="text-align:center;font-size:0.85rem;">Người chơi: <strong>${playerCount}</strong> / 4</p>`;
   const buttons = [];
   if (playerCount >= 2) buttons.push({ text: "🚀 Bắt Đầu", cls: "btn-primary", onClick: () => { closeModal(); startOnlineGame(); } });
-  buttons.push({ text: "Đóng", cls: "btn-info", onClick: closeModal });
-  buttons.push({ text: "🚪 Huỷ Phòng", cls: "btn-danger", onClick: () => {
-    closeModal();
-    showMainMenu({ clearSession: true, clearSave: false });
-  }});
-  showModal("🏠 Phòng Đang Chờ", html, buttons, "menu");
+  buttons.push({ text: "Đóng (chờ thêm)", cls: "btn-info", onClick: closeModal });
+  buttons.push({ text: "🚪 Huỷ Phòng", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu(true); } });
+  showModal("🏠 Phòng Đang Chờ", html, buttons);
 }
 
 function startOnlineGame() {
   if (state.players.length < 2) { alert("Cần ít nhất 2 người."); return; }
-  state.started = true;
+  state.gameStarted = true;
   state.chanceDeck = shuffle(CHANCE_CARDS);
   state.chestDeck = shuffle(CHEST_CARDS);
   state.currentPlayer = 0;
   state.phase = "roll";
-  state.diceRolled = false;
-  state.pendingPrompt = null;
-  state.debt = null;
-  addLog("🎮 Ván online bắt đầu!");
-  closeModal();
-  commit();
+  addLog("🎮 Ván online bắt đầu! Mỗi người $200.");
+  renderBoard(); renderPlayers(); updateControls();
+  broadcastState();
 }
 
 function showJoinRoomModal() {
   showModal("🔗 Vào Phòng Online",
     `<p>Nhập mã phòng (6 ký tự):</p>
      <input type="text" id="join-code" placeholder="VD: ABC123" maxlength="6" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:1.1rem;text-transform:uppercase;text-align:center;letter-spacing:4px;margin-bottom:8px;">
-     <p>Tên của bạn:</p>
+     <p>Tên của bạn (nhập tên cũ nếu vào lại phòng bị rớt mạng):</p>
      <input type="text" id="join-name" value="Player" maxlength="20" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-size:0.95rem;">`,
     [
       { text: "Vào Phòng", cls: "btn-primary", onClick: () => {
         const code = (document.getElementById("join-code")?.value || "").trim().toUpperCase();
         const name = (document.getElementById("join-name")?.value || "").trim() || "Player";
         if (code.length !== 6) { alert("Mã phòng phải 6 ký tự."); return; }
-        closeModal();
-        joinRoom(code, name, false);
+        closeModal(); joinRoom(code, name);
       }},
-      { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: false }); } }
-    ], "menu");
+      { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu(true); } }
+    ]);
 }
 
 // ============================================================
-// 17. RESUME OFFLINE
+// 16. RESUME OFFLINE
 // ============================================================
 function resumeOffline() {
   local.online = false;
   local.isHost = true;
-  local.myPlayerId = 0;
-  local.disconnected = false;
-  local.gameOver = false;
-  local.animating = false;
-  local.remoteAnim = null;
-  local.modalKind = null;
-  lastPromptSig = null;
-  lastPromptSoundKey = null;
-
-  renderBoard();
-  renderAll();
+  renderBoard(); updateOwnershipVisuals(); updateTokens(); renderPlayers();
+  updateDiceDisplay(); renderLog(); updateHeaderButtons();
   addLog("🔄 Đã khôi phục tiến trình.");
-
-  const active = state.players.filter(p => !p.bankrupt);
-  if (active.length <= 1 && state.started) {
-    showGameOver(active.length === 1 ? active[0].id : -2);
-    return;
-  }
-
-  if (state.pendingPrompt) {
-    return;
-  }
-  if (state.phase === "debt" && state.debt) {
-    state.pendingPrompt = { type: "debt", playerId: state.debt.debtorId, debt: state.debt };
-    renderAll();
-    return;
-  }
-  if (state.phase === "landing") {
+  if (state.pendingPrompt) renderPendingPrompt();
+  else if (state.phase === "debt" && state.debt) {
+    state.pendingPrompt = { type: "debt", playerId: state.currentPlayer, debt: state.debt };
+    renderPendingPrompt();
+  } else if (state.phase === "landing") {
     const p = state.players[state.currentPlayer];
-    if (p) handleLanding(p, false);
-    return;
-  }
-  if (state.phase === "rolling" || state.phase === "moving" || state.phase === "action") {
-    state.phase = "roll";
-    state.diceRolled = false;
-    commit();
+    handleLanding(p, false);
+  } else if (state.phase === "rolling" || state.phase === "moving" || state.phase === "action") {
+    state.phase = "roll"; updateControls(); saveState();
+  } else {
+    updateControls();
   }
 }
 
 // ============================================================
-// 18. BOOT
+// 17. BOOT
 // ============================================================
 window.addEventListener("load", () => {
   const sb = document.getElementById("sound-btn");
   sb.onclick = () => {
     soundEnabled = !soundEnabled;
     sb.textContent = soundEnabled ? "🔊 Âm Thanh" : "🔇 Tắt";
-    if (soundEnabled) { initAudio(); playSound("popup"); }
+    if (soundEnabled) { initAudio(); playSound('popup'); }
   };
   document.addEventListener("click", initAudio, { once: true });
 
   document.getElementById("save-menu-btn").onclick = () => {
-    if (local.online) return;
-    if (!state.players.length) return;
-    showMainMenuWithSave();
+    if (local.online || local.animating || !state.players.length) return;
+    saveState();
+    closeModal();
+    showMainMenu(true);
   };
 
   document.getElementById("reset-btn").onclick = () => {
     showModal("🔄 Reset Game?", "<p>Xoá tiến trình và về menu?</p>", [
-      { text: "Có", cls: "btn-danger", onClick: () => {
-        closeModal();
-        clearSave();
-        clearAllSessions();
-        resetLocalForMenu();
-        showMainMenu({ clearSession: true, clearSave: true });
-      }},
+      { text: "Có", cls: "btn-danger", onClick: () => { closeModal(); if (local.peer) { try { local.peer.destroy(); } catch(e){} local.peer = null; } showMainMenu(false); } },
       { text: "Không", cls: "btn-info", onClick: closeModal }
-    ], "menu");
+    ]);
   };
 
-  const lastRoom = localStorage.getItem(LAST_ROOM_KEY);
-  const hasOffline = !!localStorage.getItem(SAVE_KEY);
-
-  if (lastRoom) {
-    try {
-      const info = JSON.parse(lastRoom);
-      const token = localStorage.getItem(SESSION_PREFIX + info.code.toUpperCase());
-      if (token) {
-        showModal("🔄 Có Phiên Cũ",
-          `<p>Bạn có phiên chơi cũ phòng <strong>#${info.code}</strong>.</p>
-           <p>Tên: <strong>${info.name}</strong></p>
-           <p>Kết nối lại để tiếp tục?</p>`,
-          [
-            { text: "🔄 Kết Nối Lại", cls: "btn-primary", onClick: () => {
-              closeModal();
-              local.currentJoinCode = info.code;
-              local.currentJoinName = info.name;
-              joinRoom(info.code, info.name, true);
-            }},
-            { text: "Bỏ Qua", cls: "btn-danger", onClick: () => {
-              closeModal();
-              clearAllSessions();
-              if (hasOffline && loadState()) {
-                showModal("🔄 Có Bản Lưu Offline", "<p>Tìm thấy tiến trình đã lưu.</p>", [
-                  { text: "▶️ Tiếp Tục", cls: "btn-primary", onClick: () => { closeModal(); resumeOffline(); } },
-                  { text: "🆕 Chơi Mới", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: true }); } }
-                ], "menu");
-              } else {
-                showMainMenu({ clearSession: true, clearSave: false });
-              }
-            }}
-          ], "menu");
-        return;
-      } else {
-        localStorage.removeItem(LAST_ROOM_KEY);
-      }
-    } catch (e) {
-      localStorage.removeItem(LAST_ROOM_KEY);
-    }
+  const savedSession = loadOnlineSession();
+  if (savedSession && savedSession.roomCode) {
+    showModal("🔄 Khôi Phục Phòng Online",
+      `<p>Bạn đang ở trong phòng <strong>#${savedSession.roomCode}</strong> với tên <strong>${savedSession.name}</strong>. Bạn có muốn vào lại ván chơi không?</p>`,
+      [
+        { text: "▶️ Vào Lại Phòng", cls: "btn-primary", onClick: () => {
+          closeModal();
+          joinRoom(savedSession.roomCode, savedSession.name, savedSession.playerId);
+        }},
+        { text: "🚪 Bỏ Qua", cls: "btn-danger", onClick: () => {
+          clearOnlineSession();
+          closeModal();
+          if (loadState()) {
+            showModal("🔄 Có Bản Lưu", "<p>Tìm thấy tiến trình đã lưu.</p>", [
+              { text: "▶️ Tiếp Tục", cls: "btn-primary", onClick: () => { closeModal(); resumeOffline(); } },
+              { text: "🆕 Chơi Mới", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu(false); } }
+            ]);
+          } else {
+            showMainMenu(false);
+          }
+        }}
+      ]);
+    return;
   }
 
-  if (hasOffline && loadState()) {
+  if (loadState()) {
     showModal("🔄 Có Bản Lưu", "<p>Tìm thấy tiến trình đã lưu.</p>", [
       { text: "▶️ Tiếp Tục", cls: "btn-primary", onClick: () => { closeModal(); resumeOffline(); } },
-      { text: "🆕 Chơi Mới", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu({ clearSession: true, clearSave: true }); } }
-    ], "menu");
+      { text: "🆕 Chơi Mới", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu(false); } }
+    ]);
   } else {
-    showMainMenu({ clearSession: true, clearSave: false });
+    showMainMenu(false);
   }
 });
-
-// Interval 1s: countdown disconnected + 5min timeout
-setInterval(() => {
-  if (!local.online) return;
-  let anyDc = false;
-  state.players.forEach(p => {
-    if (p.disconnectedAt) {
-      anyDc = true;
-      if (local.isHost && !p.bankrupt && Date.now() - p.disconnectedAt > 300000) {
-        addLog(`⏰ ${p.name} quá 5 phút không kết nối lại. Tự động đầu hàng.`);
-        p.disconnectedAt = null;
-        hostSurrender(p);
-      }
-    }
-  });
-  if (anyDc) {
-    renderPlayers();
-    updateControls();
-  }
-}, 1000);
 
 window.doSurrender = doSurrender;
 </script>
