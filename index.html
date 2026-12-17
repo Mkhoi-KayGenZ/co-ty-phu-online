@@ -1056,19 +1056,34 @@ async function handleLanding(p, doubleRent = false) {
   else if (cell.type === "chest") { hostDrawCard(p, "chest"); }
   else if (cell.type === "prop") {
     const pid = cell.propId;
+    const prop = PROPERTIES[pid];
     const own = state.ownership[pid];
     if (!own) {
-      state.pendingPrompt = { type: "buy", propId: pid, playerId: p.id };
-      state.phase = "action";
-      if (local.online && local.isHost) broadcastState();
-      renderPendingPrompt();
+      if (p.money < prop.price) {
+        addLog(`💸 ${p.name} không đủ tiền mua ${prop.name} ($${prop.price}).`);
+        state.phase = "end";
+        endLanding();
+      } else {
+        state.pendingPrompt = { type: "buy", propId: pid, playerId: p.id };
+        state.phase = "action";
+        if (local.online && local.isHost) broadcastState();
+        renderPendingPrompt();
+      }
     } else if (own.owner === p.id) {
-      state.pendingPrompt = { type: "build", propId: pid, playerId: p.id };
-      state.phase = "action";
-      if (local.online && local.isHost) broadcastState();
-      renderPendingPrompt();
+      const canBuild = prop.type === "street" && own.houses < 5 && !own.mortgaged && p.money >= prop.houseCost;
+      if (!canBuild) {
+        if (prop.type === "street" && !own.mortgaged && own.houses < 5 && p.money < prop.houseCost) {
+          addLog(`💸 ${p.name} không đủ tiền xây nhà tại ${prop.name} ($${prop.houseCost}).`);
+        }
+        state.phase = "end";
+        endLanding();
+      } else {
+        state.pendingPrompt = { type: "build", propId: pid, playerId: p.id };
+        state.phase = "action";
+        if (local.online && local.isHost) broadcastState();
+        renderPendingPrompt();
+      }
     } else {
-      const prop = PROPERTIES[pid];
       if (own.mortgaged) {
         addLog(`🏦 ${prop.name} đang cầm cố, ${p.name} không trả thuê.`);
         state.phase = "end"; endLanding();
