@@ -1056,19 +1056,34 @@ async function handleLanding(p, doubleRent = false) {
   else if (cell.type === "chest") { hostDrawCard(p, "chest"); }
   else if (cell.type === "prop") {
     const pid = cell.propId;
+    const prop = PROPERTIES[pid];
     const own = state.ownership[pid];
     if (!own) {
-      state.pendingPrompt = { type: "buy", propId: pid, playerId: p.id };
-      state.phase = "action";
-      if (local.online && local.isHost) broadcastState();
-      renderPendingPrompt();
+      if (p.money < prop.price) {
+        addLog(`💸 ${p.name} không đủ tiền mua ${prop.name} ($${prop.price}).`);
+        state.phase = "end";
+        endLanding();
+      } else {
+        state.pendingPrompt = { type: "buy", propId: pid, playerId: p.id };
+        state.phase = "action";
+        if (local.online && local.isHost) broadcastState();
+        renderPendingPrompt();
+      }
     } else if (own.owner === p.id) {
-      state.pendingPrompt = { type: "build", propId: pid, playerId: p.id };
-      state.phase = "action";
-      if (local.online && local.isHost) broadcastState();
-      renderPendingPrompt();
+      const canBuild = prop.type === "street" && own.houses < 5 && !own.mortgaged && p.money >= prop.houseCost;
+      if (!canBuild) {
+        if (prop.type === "street" && !own.mortgaged && own.houses < 5 && p.money < prop.houseCost) {
+          addLog(`💸 ${p.name} không đủ tiền xây nhà tại ${prop.name} ($${prop.houseCost}).`);
+        }
+        state.phase = "end";
+        endLanding();
+      } else {
+        state.pendingPrompt = { type: "build", propId: pid, playerId: p.id };
+        state.phase = "action";
+        if (local.online && local.isHost) broadcastState();
+        renderPendingPrompt();
+      }
     } else {
-      const prop = PROPERTIES[pid];
       if (own.mortgaged) {
         addLog(`🏦 ${prop.name} đang cầm cố, ${p.name} không trả thuê.`);
         state.phase = "end"; endLanding();
@@ -1738,6 +1753,36 @@ function receiveAnim(anim) {
   }
 }
 
+const PEER_CONFIG = {
+  debug: 1,
+  config: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.relay.metered.ca:80" },
+      {
+        urls: "turn:global.relay.metered.ca:80",
+        username: "e8dd65c92f64c3d3f9c60e10",
+        credential: "uWdWNcQ3q0J7gL2z"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:80?transport=tcp",
+        username: "e8dd65c92f64c3d3f9c60e10",
+        credential: "uWdWNcQ3q0J7gL2z"
+      },
+      {
+        urls: "turn:global.relay.metered.ca:443",
+        username: "e8dd65c92f64c3d3f9c60e10",
+        credential: "uWdWNcQ3q0J7gL2z"
+      },
+      {
+        urls: "turns:global.relay.metered.ca:443?transport=tcp",
+        username: "e8dd65c92f64c3d3f9c60e10",
+        credential: "uWdWNcQ3q0J7gL2z"
+      }
+    ]
+  }
+};
+
 function createRoom(hostName) {
   if (typeof Peer === "undefined") { alert("Không tải được PeerJS. Cần internet."); return; }
   const code = genRoomCode();
@@ -1746,7 +1791,7 @@ function createRoom(hostName) {
   local.online = true;
   local.myName = hostName;
   local.myPeerId = "ctp-" + code;
-  const peer = new Peer(local.myPeerId, { debug: 1 });
+  const peer = new Peer(local.myPeerId, PEER_CONFIG);
   local.peer = peer;
 
   peer.on("open", id => {
@@ -1890,7 +1935,7 @@ function joinRoom(code, myName, reconnectPlayerId = null) {
   local.myName = myName;
   if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
 
-  const peer = new Peer(undefined, { debug: 1 });
+  const peer = new Peer(undefined, PEER_CONFIG);
   local.peer = peer;
 
   peer.on("open", id => {
