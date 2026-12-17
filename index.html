@@ -216,6 +216,7 @@ const PLAYER_COLORS = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f"];
 const PLAYER_DEFAULTS = ["Đỏ", "Xanh Dương", "Xanh Lá", "Vàng"];
 const SAVE_KEY = "co_ty_phu_save_v4";
 const ONLINE_SESSION_KEY = "co_ty_phu_online_session_v1";
+const CUSTOM_TURN_KEY = "co_ty_phu_custom_turn_v1";
 const RECONNECT_TIMEOUT_MS = 5 * 60 * 1000;
 
 // ============================================================
@@ -276,7 +277,8 @@ let local = {
   isHost: true, myPlayerId: 0, online: false, roomCode: null,
   peer: null, hostConn: null, connections: [], myPeerId: null,
   animating: false, movingPlayerId: null, pendingState: null,
-  disconnectTimers: {}, disconnectInterval: null, myName: ""
+  disconnectTimers: {}, disconnectInterval: null, keepAliveTimer: null,
+  joinTimeoutTimer: null, myName: ""
 };
 
 function saveOnlineSession() {
@@ -735,7 +737,7 @@ function updateControls() {
 }
 
 // ============================================================
-// 8. PENDING PROMPT — SỬA LOGIC OFFLINE/ONLINE
+// 8. PENDING PROMPT
 // ============================================================
 function renderPendingPrompt() {
   const pp = state.pendingPrompt;
@@ -1571,13 +1573,116 @@ function showPropertyInfo(idx) {
 }
 
 // ============================================================
-// 14. ONLINE - PEERJS & RECONNECT (5 PHÚT)
+// 14. ONLINE - PEERJS, STUN/TURN & KEEP-ALIVE
 // ============================================================
+function getPeerConfig() {
+  const iceServers = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:stun.cloudflare.com:3478" },
+    { urls: "stun:stun.relay.metered.ca:80" }
+  ];
+
+  // Đọc TURN server tuỳ chỉnh (nếu người chơi nhập thêm)
+  try {
+    const custom = localStorage.getItem(CUSTOM_TURN_KEY);
+    if (custom) {
+      const parsed = JSON.parse(custom);
+      if (Array.isArray(parsed)) iceServers.push(...parsed);
+      else if (parsed && parsed.urls) iceServers.push(parsed);
+    }
+  } catch (e) {}
+
+  // TURN dự phòng OpenRelay
+  iceServers.push(
+    {
+      urls: "turn:openrelay.metered.ca:80",
+      username: "openrelayproject",
+      credential: "openrelayproject"
+    },
+    {
+      urls: "turn:openrelay.metered.ca:443",
+      username: "openrelayproject",
+      credential: "openrelayproject"
+    },
+    {
+      urls: "turn:openrelay.metered.ca:443?transport=tcp",
+      username: "openrelayproject",
+      credential: "openrelayproject"
+    }
+  );
+
+  return {
+    debug: 1,
+    config: {
+      iceServers,
+      iceCandidatePoolSize: 10
+    }
+  };
+}
+
+function showTurnConfigModal(backFn) {
+  const cur = localStorage.getItem(CUSTOM_TURN_KEY) || "";
+  showModal("⚙️ Cấu Hình TURN (Xuyên Mạng)",
+    `<p style="font-size:0.84rem;">Nếu bạn chơi <strong>khác mạng (4G/5G ↔ Wi-Fi)</strong> bị chặn, bạn có thể dán cấu hình TURN JSON miễn phí từ <em>metered.ca</em> vào đây (hoặc để trống để dùng mặc định):</p>
+     <textarea id="turn-json-input" rows="5" placeholder='[{"urls":"turn:global.relay.metered.ca:443","username":"...","credential":"..."}]' style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;font-family:monospace;font-size:0.78rem;">${cur}</textarea>`,
+    [
+      { text: "💾 Lưu", cls: "btn-primary", onClick: () => {
+        const val = (document.getElementById("turn-json-input")?.value || "").trim();
+        if (!val) {
+          localStorage.removeItem(CUSTOM_TURN_KEY);
+          alert("Đã khôi phục mặc định.");
+        } else {
+          try {
+            JSON.parse(val);
+            localStorage.setItem(CUSTOM_TURN_KEY, val);
+            alert("Đã lưu cấu hình TURN!");
+          } catch (e) {
+            alert("JSON không hợp lệ! Vui lòng kiểm tra lại.");
+            return;
+          }
+        }
+        closeModal();
+        if (backFn) backFn();
+      }},
+      { text: "Huỷ", cls: "btn-grey", onClick: () => { closeModal(); if (backFn) backFn(); } }
+    ]);
+}
+
 function genRoomCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
   for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
   return code;
+}
+
+function startKeepAlive() {
+  stopKeepAlive();
+  local.keepAliveTimer = setInterval(() => {
+    if (!local.online) { stopKeepAlive(); return; }
+    if (local.isHost) {
+      local.connections.forEach(c => {
+        try { if (c.conn && c.conn.open) c.conn.send({ type: "ping" }); } catch (e) {}
+      });
+    } else if (local.hostConn && local.hostConn.open) {
+      try { local.hostConn.send({ type: "ping" }); } catch (e) {}
+    }
+  }, 15000);
+}
+
+function stopKeepAlive() {
+  if (local.keepAliveTimer) {
+    clearInterval(local.keepAliveTimer);
+    local.keepAliveTimer = null;
+  }
+}
+
+function clearJoinTimeout() {
+  if (local.joinTimeoutTimer) {
+    clearTimeout(local.joinTimeoutTimer);
+    local.joinTimeoutTimer = null;
+  }
 }
 
 function clearDisconnectTimer(playerId) {
@@ -1593,6 +1698,8 @@ function clearAllDisconnectTimers() {
     clearInterval(local.disconnectInterval);
     local.disconnectInterval = null;
   }
+  stopKeepAlive();
+  clearJoinTimeout();
 }
 
 function ensureDisconnectTicker() {
@@ -1753,36 +1860,6 @@ function receiveAnim(anim) {
   }
 }
 
-const PEER_CONFIG = {
-  debug: 1,
-  config: {
-    iceServers: [
-      { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun.relay.metered.ca:80" },
-      {
-        urls: "turn:global.relay.metered.ca:80",
-        username: "e8dd65c92f64c3d3f9c60e10",
-        credential: "uWdWNcQ3q0J7gL2z"
-      },
-      {
-        urls: "turn:global.relay.metered.ca:80?transport=tcp",
-        username: "e8dd65c92f64c3d3f9c60e10",
-        credential: "uWdWNcQ3q0J7gL2z"
-      },
-      {
-        urls: "turn:global.relay.metered.ca:443",
-        username: "e8dd65c92f64c3d3f9c60e10",
-        credential: "uWdWNcQ3q0J7gL2z"
-      },
-      {
-        urls: "turns:global.relay.metered.ca:443?transport=tcp",
-        username: "e8dd65c92f64c3d3f9c60e10",
-        credential: "uWdWNcQ3q0J7gL2z"
-      }
-    ]
-  }
-};
-
 function createRoom(hostName) {
   if (typeof Peer === "undefined") { alert("Không tải được PeerJS. Cần internet."); return; }
   const code = genRoomCode();
@@ -1791,10 +1868,14 @@ function createRoom(hostName) {
   local.online = true;
   local.myName = hostName;
   local.myPeerId = "ctp-" + code;
-  const peer = new Peer(local.myPeerId, PEER_CONFIG);
+  if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
+
+  showModal("⏳ Đang Tạo Phòng", `<p>Đang kết nối tới máy chủ...</p>`, []);
+
+  const peer = new Peer(local.myPeerId, getPeerConfig());
   local.peer = peer;
 
-  peer.on("open", id => {
+  peer.on("open", () => {
     local.myPlayerId = 0;
     state = defaultState();
     state.players.push({
@@ -1802,6 +1883,7 @@ function createRoom(hostName) {
       inJail: false, jailTurns: 0, getOutFree: 0, bankrupt: false,
       disconnected: false, disconnectDeadline: null
     });
+    startKeepAlive();
     renderBoard(); renderPlayers();
     updateOnlineInfo();
     showWaitingModal();
@@ -1856,12 +1938,17 @@ function createRoom(hostName) {
 
   peer.on("error", err => {
     console.error("Peer error:", err);
-    if (err.type === "unavailable-id") alert("Mã phòng bị trùng, vui lòng tạo lại.");
-    else alert("Lỗi kết nối: " + err.type);
+    if (err.type === "unavailable-id") {
+      alert("Mã phòng bị trùng, vui lòng tạo lại.");
+    } else {
+      alert("Lỗi kết nối: " + err.type);
+    }
+    showMainMenu(true);
   });
 }
 
 function handleHostData(conn, data) {
+  if (!data || data.type === "ping") return;
   if (data.type === "join") {
     const cleanName = (data.name || "").trim();
     const reconnectPlayer = state.players.find(pl =>
@@ -1933,21 +2020,44 @@ function joinRoom(code, myName, reconnectPlayerId = null) {
   local.online = true;
   local.roomCode = cleanCode;
   local.myName = myName;
+  clearJoinTimeout();
   if (local.peer) { try { local.peer.destroy(); } catch (e) {} local.peer = null; }
 
-  const peer = new Peer(undefined, PEER_CONFIG);
+  showModal("⏳ Đang Kết Nối",
+    `<p>Đang kết nối tới phòng <strong>#${cleanCode}</strong> (xuyên mạng qua STUN/TURN)...</p>
+     <p style="font-size:0.8rem;color:#666;">Vui lòng chờ tối đa 15 giây.</p>`,
+    [{ text: "Huỷ", cls: "btn-danger", onClick: () => { clearJoinTimeout(); closeModal(); showMainMenu(true); } }]);
+
+  local.joinTimeoutTimer = setTimeout(() => {
+    clearJoinTimeout();
+    if (local.hostConn && local.hostConn.open) return;
+    showModal("⚠️ Kết Nối Quá Hạn",
+      `<p>Không thể thiết lập kênh kết nối trực tiếp tới phòng <strong>#${cleanCode}</strong>.</p>
+       <p style="font-size:0.82rem;color:#555;">• Kiểm tra mã phòng và chắc chắn Host đang mở game.<br>• Nếu 2 người dùng khác mạng (4G/5G ↔ Wi-Fi), hãy thử cấu hình TURN server riêng ở màn hình Vào Phòng.</p>`,
+      [
+        { text: "🔄 Thử Lại", cls: "btn-primary", onClick: () => { closeModal(); joinRoom(cleanCode, myName, reconnectPlayerId); } },
+        { text: "⚙️ Cấu Hình TURN", cls: "btn-info", onClick: () => { closeModal(); showTurnConfigModal(() => showJoinRoomModal()); } },
+        { text: "🚪 Về Menu", cls: "btn-danger", onClick: () => { closeModal(); showMainMenu(true); } }
+      ]);
+  }, 15000);
+
+  const peer = new Peer(undefined, getPeerConfig());
   local.peer = peer;
 
   peer.on("open", id => {
     local.myPeerId = id;
-    const conn = peer.connect("ctp-" + cleanCode, { reliable: true });
+    const conn = peer.connect("ctp-" + cleanCode, { reliable: true, serialization: "json" });
     local.hostConn = conn;
 
     conn.on("open", () => {
+      clearJoinTimeout();
+      startKeepAlive();
       conn.send({ type: "join", name: myName, peerId: id, reconnectPlayerId });
     });
     conn.on("data", data => handleClientData(data));
     conn.on("close", () => {
+      clearJoinTimeout();
+      stopKeepAlive();
       if (!local.online) return;
       const savedSess = loadOnlineSession();
       local.animating = false;
@@ -1978,6 +2088,7 @@ function joinRoom(code, myName, reconnectPlayerId = null) {
   });
 
   peer.on("error", err => {
+    clearJoinTimeout();
     console.error("Peer error:", err);
     const savedSess = loadOnlineSession();
     if (savedSess && savedSess.roomCode) {
@@ -1995,7 +2106,7 @@ function joinRoom(code, myName, reconnectPlayerId = null) {
           }}
         ]);
     } else {
-      alert("Không thể kết nối đến phòng. Kiểm tra mã phòng và internet.");
+      alert("Không thể kết nối đến phòng (" + err.type + "). Kiểm tra mã phòng và internet.");
       local.online = false; local.isHost = true;
       showMainMenu();
     }
@@ -2003,6 +2114,7 @@ function joinRoom(code, myName, reconnectPlayerId = null) {
 }
 
 function handleClientData(data) {
+  if (!data || data.type === "ping") return;
   if (data.type === "welcome") {
     local.myPlayerId = data.playerId;
     local.animating = false;
@@ -2106,6 +2218,7 @@ function showCreateRoomModal() {
         const name = (document.getElementById("host-name")?.value || "").trim() || "Host";
         closeModal(); createRoom(name);
       }},
+      { text: "⚙️ TURN", cls: "btn-grey", onClick: () => { closeModal(); showTurnConfigModal(() => showCreateRoomModal()); } },
       { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu(true); } }
     ]);
 }
@@ -2148,6 +2261,7 @@ function showJoinRoomModal() {
         if (code.length !== 6) { alert("Mã phòng phải 6 ký tự."); return; }
         closeModal(); joinRoom(code, name);
       }},
+      { text: "⚙️ TURN", cls: "btn-grey", onClick: () => { closeModal(); showTurnConfigModal(() => showJoinRoomModal()); } },
       { text: "Quay Lại", cls: "btn-info", onClick: () => { closeModal(); showMainMenu(true); } }
     ]);
 }
